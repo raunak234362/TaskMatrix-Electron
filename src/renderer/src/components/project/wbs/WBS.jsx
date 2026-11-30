@@ -1,13 +1,13 @@
-import AllWBS from "./AllWBS";
+import AllWBS from './AllWBS'
 
-const WBS = ({ id, stage }) => {
-  console.log(id);
+const WBS = ({ id, stage, selectedStage, onStageChange }) => {
+  console.log(id)
 
   return (
     <>
-      <AllWBS id={id} stage={stage} />
+      <AllWBS id={id} stage={stage} selectedStage={selectedStage} onStageChange={onStageChange} />
     </>
-  );
-};
+  )
+}
 
-export default WBS;
+export default WBS

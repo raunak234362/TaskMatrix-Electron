@@ -22,7 +22,7 @@ const getFileIcon = (filename) => {
     }
 };
 
-const RenderFiles = ({ files, onAddFilesClick, formatDate, table, parentId, versionId, hideHeader = false, hideSectionTitle = false }) => {
+const RenderFiles = ({ files, onAddFilesClick, formatDate, table, parentId, versionId, onShareFile, hideHeader = false, hideSectionTitle = false }) => {
     // Step 1: Normalize and flatten files
     const projectFiles = Array.isArray(files)
         ? files.map((doc) => {
@@ -64,6 +64,10 @@ const RenderFiles = ({ files, onAddFilesClick, formatDate, table, parentId, vers
     const handleShare = async (e, file) => {
         e.preventDefault()
         e.stopPropagation()
+        if (onShareFile) {
+            await onShareFile(e, file)
+            return
+        }
         await shareFileSecurely(table, file.documentID, file.id, file.versionId || versionId)
     }
 

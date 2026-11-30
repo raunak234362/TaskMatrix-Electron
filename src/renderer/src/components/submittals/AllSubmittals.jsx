@@ -7,6 +7,16 @@ import Service from '../../api/Service'
 import GetSubmittalByID from './GetSubmittalByID'
 import Modal from '../ui/Modal'
 import AddCommunication from '../communication/AddCommunication'
+import { normalizeWbsStage, WBS_STAGE_SEQUENCE } from '../project/wbs/wbsStages'
+
+const getSubmittalStage = (item) =>
+  normalizeWbsStage(
+    item?.stage ||
+      item?.Stage ||
+      item?.mileStoneBelongsTo?.stage ||
+      item?.milestone?.stage ||
+      item?.mileStones?.[0]?.stage
+  )
 
 const AllSubmittals = ({ submittalData, projectId, onUpdate }) => {
   const [submittals, setSubmittals] = useState([])
@@ -26,6 +36,7 @@ const AllSubmittals = ({ submittalData, projectId, onUpdate }) => {
       : 'GENERAL'
   )
   const [searchQuery, setSearchQuery] = useState('')
+  const [selectedStage, setSelectedStage] = useState('ALL')
 
   const fetchSubmittals = async () => {
     try {
@@ -86,6 +97,15 @@ const AllSubmittals = ({ submittalData, projectId, onUpdate }) => {
 
   const columns = [
     { accessorKey: 'subject', header: 'Subject' },
+    {
+      id: 'stage',
+      accessorFn: (row) => getSubmittalStage(row),
+      header: 'Stage',
+      cell: ({ row }) => {
+        const stage = getSubmittalStage(row.original)
+        return stage || '—'
+      }
+    },
 
     {
       accessorKey: 'sender',
@@ -252,8 +272,9 @@ const AllSubmittals = ({ submittalData, projectId, onUpdate }) => {
 
   const filteredSubmittals = displayedSubmittals.filter(
     (item) =>
-      !searchQuery ||
-      (item.subject && item.subject.toLowerCase().includes(searchQuery.toLowerCase()))
+      (selectedStage === 'ALL' || getSubmittalStage(item) === selectedStage) &&
+      (!searchQuery ||
+        (item.subject && item.subject.toLowerCase().includes(searchQuery.toLowerCase())))
   )
 
   const finalSubmittals = sortSubmittalsByDate(filteredSubmittals)
@@ -275,15 +296,33 @@ const AllSubmittals = ({ submittalData, projectId, onUpdate }) => {
             Connection Designer&rsquo;s Submittals
           </button>
         </div>
-        <div className="relative pb-2 sm:pb-0 sm:mt-2">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search by subject..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 pr-4 py-2 border border-gray-300 rounded-md text-sm tracking-normal focus:outline-none focus:ring-1 focus:ring-green-500 w-full sm:w-96"
-          />
+        <div className="flex flex-col gap-2 pb-2 sm:mt-2 sm:flex-row sm:items-center sm:pb-0">
+          <label className="sr-only" htmlFor="submittal-stage-filter">
+            Filter submittals by stage
+          </label>
+          <select
+            id="submittal-stage-filter"
+            value={selectedStage}
+            onChange={(event) => setSelectedStage(event.target.value)}
+            className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-1 focus:ring-green-500"
+          >
+            <option value="ALL">All stages</option>
+            {WBS_STAGE_SEQUENCE.map((stage) => (
+              <option key={stage} value={stage}>
+                {stage}
+              </option>
+            ))}
+          </select>
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search by subject..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 pr-4 py-2 border border-gray-300 rounded-md text-sm tracking-normal focus:outline-none focus:ring-1 focus:ring-green-500 w-full sm:w-72"
+            />
+          </div>
         </div>
       </div>
 

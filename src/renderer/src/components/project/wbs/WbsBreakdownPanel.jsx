@@ -1,203 +1,340 @@
-import React, { useState, useEffect } from "react";
-import { ClipboardList } from "lucide-react";
+import React, { useEffect, useMemo, useState } from 'react'
+import { getWbsTaskStage } from './wbsStages'
+import { compareWbsBundleNames } from './wbsBundleOrder'
 
 const WBS_CATEGORY_META = [
-    { key: "modelling", label: "Modeling", color: "#000000", bg: "#ffffff", border: "#e5e7eb", dot: "bg-green-600", isChecking: false },
-    { key: "modelling_checking", label: "Modeling Checking", color: "#000000", bg: "#ffffff", border: "#e5e7eb", dot: "bg-gray-400", isChecking: true },
-    { key: "detailing", label: "Detailing", color: "#000000", bg: "#ffffff", border: "#e5e7eb", dot: "bg-green-600", isChecking: false },
-    { key: "detailing_checking", label: "Detailing Checking", color: "#000000", bg: "#ffffff", border: "#e5e7eb", dot: "bg-gray-400", isChecking: true },
-    { key: "erection", label: "Erection", color: "#000000", bg: "#ffffff", border: "#e5e7eb", dot: "bg-green-600", isChecking: false },
-    { key: "erection_checking", label: "Erection Checking", color: "#000000", bg: "#ffffff", border: "#e5e7eb", dot: "bg-gray-400", isChecking: true },
-    { key: "others", label: "Others", color: "#000000", bg: "#ffffff", border: "#e5e7eb", dot: "bg-gray-400", isChecking: false },
-];
+  { key: 'modelling', label: 'Modeling', color: 'bg-green-600', isChecking: false },
+  {
+    key: 'modelling_checking',
+    label: 'Modeling Checking',
+    color: 'bg-slate-400',
+    isChecking: true
+  },
+  { key: 'detailing', label: 'Detailing', color: 'bg-green-600', isChecking: false },
+  {
+    key: 'detailing_checking',
+    label: 'Detailing Checking',
+    color: 'bg-slate-400',
+    isChecking: true
+  },
+  { key: 'erection', label: 'Erection', color: 'bg-green-600', isChecking: false },
+  { key: 'erection_checking', label: 'Erection Checking', color: 'bg-slate-400', isChecking: true },
+  { key: 'others', label: 'Others', color: 'bg-slate-400', isChecking: false }
+]
 
 const STATUS_COLORS = {
-    completed: "bg-green-50 text-green-800 border-green-600/60 font-bold text-sm",
-    complete: "bg-green-50 text-green-800 border-green-600/60 font-bold text-sm",
-    validate_complete: "bg-green-50 text-green-800 border-green-600/60 font-bold text-sm",
-    assigned: "bg-gray-50 text-black border-gray-300 font-bold text-sm",
-    in_progress: "bg-gray-50 text-black border-gray-300 font-bold text-sm",
-    rework: "bg-gray-50 text-black border-gray-300 font-bold text-sm",
-    break: "bg-gray-50 text-black border-gray-300 font-bold text-sm",
-    in_review: "bg-gray-50 text-black border-gray-300 font-bold text-sm",
-};
+  completed: 'bg-green-50 text-green-700 border-green-200',
+  complete: 'bg-green-50 text-green-700 border-green-200',
+  validate_complete: 'bg-green-50 text-green-700 border-green-200',
+  assigned: 'bg-slate-50 text-slate-600 border-slate-200',
+  in_progress: 'bg-blue-50 text-blue-700 border-blue-200',
+  rework: 'bg-amber-50 text-amber-700 border-amber-200',
+  break: 'bg-slate-50 text-slate-600 border-slate-200',
+  in_review: 'bg-violet-50 text-violet-700 border-violet-200'
+}
 
-// --- HELPERS ---
-const getStatusBadge = (status) => STATUS_COLORS[(status || "").toLowerCase()] || "bg-gray-50 text-black border-gray-300 font-bold text-sm";
-const fmtSecs = (s) => `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}`;
+const formatDuration = (seconds) => {
+  const totalMinutes = Math.floor((Number(seconds) || 0) / 60)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
+const getTaskSeconds = (task) =>
+  (task.workingHourTask || []).reduce(
+    (sum, entry) => sum + (Number(entry.duration_seconds) || 0),
+    0
+  )
+
+const parseAllocatedSeconds = (value) => {
+  if (!value || typeof value !== 'string') return 0
+  const [hours, minutes] = value.split(':').map(Number)
+  return ((hours || 0) * 60 + (minutes || 0)) * 60
+}
 
 const getAssigneeName = (task) => {
-    const u = task.user || task.assignedTo || task.assignee;
-    if (!u) return "Unassigned";
-    const name = `${u.firstName || ""} ${u.lastName || ""}`.trim();
-    return name || u.username || "Unassigned";
-};
+  const user = task.user || task.assignedTo || task.assignee
+  if (!user) return 'Unassigned'
+  const name = `${user.firstName || ''} ${user.lastName || ''}`.trim()
+  return name || user.username || 'Unassigned'
+}
 
-const getInitials = (name) => {
-    if (name === "Unassigned") return "?";
-    return name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2);
-};
+const getInitials = (name) =>
+  name === 'Unassigned'
+    ? '?'
+    : name
+        .split(' ')
+        .map((part) => part[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 2)
 
-const getTaskSeconds = (t) => (t.workingHourTask || []).reduce((s, w) => s + (Number(w.duration_seconds) || 0), 0);
-const parseAllocSecs = (str) => {
-    if (!str || typeof str !== "string") return 0;
-    const [h, m] = str.split(":").map(Number);
-    return (h || 0) * 3600 + (m || 0) * 60;
-};
+const getStatusColor = (status) =>
+  STATUS_COLORS[(status || '').toLowerCase()] || 'bg-slate-50 text-slate-600 border-slate-200'
 
-export default function WbsBreakdownPanel({ wbsTasksByBundle }) {
-    const bundleKeys = Object.keys(wbsTasksByBundle).sort();
-    const [selectedBundle, setSelectedBundle] = useState(bundleKeys[0] || "");
+const TimeSummary = ({ worked, allocated, compact = false }) => (
+  <div className={`grid grid-cols-2 ${compact ? 'gap-1.5' : 'gap-2'}`}>
+    <div
+      className={`rounded-md border border-green-100 bg-green-50 ${compact ? 'px-2 py-1' : 'px-2.5 py-1.5'}`}
+    >
+      <span className="block text-[10px] font-bold uppercase tracking-wide text-green-700">
+        W · Worked
+      </span>
+      <span className="block whitespace-nowrap text-xs font-bold tabular-nums text-slate-800">
+        {formatDuration(worked)} hrs
+      </span>
+    </div>
+    <div
+      className={`rounded-md border border-blue-100 bg-blue-50 ${compact ? 'px-2 py-1' : 'px-2.5 py-1.5'}`}
+    >
+      <span className="block text-[10px] font-bold uppercase tracking-wide text-blue-700">
+        A · Allocated
+      </span>
+      <span className="block whitespace-nowrap text-xs font-bold tabular-nums text-slate-800">
+        {formatDuration(allocated)} hrs
+      </span>
+    </div>
+  </div>
+)
 
-    useEffect(() => {
-        if (!selectedBundle && bundleKeys.length > 0) setSelectedBundle(bundleKeys[0]);
-    }, [bundleKeys, selectedBundle]);
+export default function WbsBreakdownPanel({
+  wbsTasksByBundle,
+  selectedStage = 'ALL',
+  projectStage = ''
+}) {
+  const bundleDataByStage = useMemo(() => {
+    return Object.fromEntries(
+      Object.entries(wbsTasksByBundle || {}).map(([bundleKey, categories]) => [
+        bundleKey,
+        Object.fromEntries(
+          Object.entries(categories || {})
+            .map(([categoryKey, tasks]) => [
+              categoryKey,
+              (tasks || []).filter(
+                (task) =>
+                  selectedStage === 'ALL' || getWbsTaskStage(task, projectStage) === selectedStage
+              )
+            ])
+            .filter(([, tasks]) => tasks.length > 0)
+        )
+      ])
+    )
+  }, [wbsTasksByBundle, selectedStage, projectStage])
+  const bundleKeys = useMemo(
+    () =>
+      Object.keys(bundleDataByStage)
+        .filter((key) => Object.values(bundleDataByStage[key]).some((tasks) => tasks.length > 0))
+        .sort(compareWbsBundleNames),
+    [bundleDataByStage]
+  )
+  const [selectedBundle, setSelectedBundle] = useState(bundleKeys[0] || '')
 
-    if (bundleKeys.length === 0) return null;
+  useEffect(() => {
+    if (!bundleKeys.includes(selectedBundle)) {
+      setSelectedBundle(bundleKeys[0] || '')
+    }
+  }, [bundleKeys, selectedBundle])
 
-    const currentBundleData = wbsTasksByBundle[selectedBundle] || {};
-
+  if (bundleKeys.length === 0) {
     return (
-        <div className="flex flex-col h-[750px] rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm font-sans">
-            {/* 1. TOP HEADER */}
-            <header className="pr-5 pl-3 py-3 bg-zinc-100 border-b border-b-gray-200 border-l-4 border-l-green-600 flex items-center justify-between shrink-0 z-20">
-                <div className="flex items-center gap-2">
-                    <h4 className="text-lg font-bold uppercase tracking-wider text-black">WBS Task Breakdown</h4>
-                </div>
-                <span className="text-sm font-bold text-black uppercase">
-                    {Object.values(wbsTasksByBundle).flat().length} Total Tasks
-                </span>
-            </header>
+      <div className="rounded-lg border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">
+        No WBS task details found{selectedStage === 'ALL' ? '.' : ` for ${selectedStage}.`}
+      </div>
+    )
+  }
 
-            <div className="flex flex-1 overflow-hidden">
-                {/* 2. STICKY SIDEBAR */}
-                <aside className="w-72 border-r border-gray-200 bg-zinc-100 overflow-y-auto shrink-0 scrollbar-thin">
-                    <div className="p-4 sticky top-0 bg-zinc-100 z-10 border-b border-gray-100">
-                        <p className="text-sm font-bold uppercase tracking-wider text-black">WBS Bundles</p>
-                    </div>
-                    <nav className="p-2 space-y-1">
-                        {bundleKeys.map((key) => {
-                            const tasks = Object.values(wbsTasksByBundle[key] || {}).flat();
-                            const wSecs = tasks.reduce((s, t) => s + getTaskSeconds(t), 0);
-                            const aSecs = tasks.reduce((s, t) => s + parseAllocSecs(t.allocationLog?.allocatedHours), 0);
-                            const isActive = selectedBundle === key;
+  const totalTaskCount = bundleKeys.reduce(
+    (sum, key) => sum + Object.values(bundleDataByStage[key] || {}).flat().length,
+    0
+  )
+  const currentBundleData = bundleDataByStage[selectedBundle] || {}
+  const selectedBundleTasks = Object.values(currentBundleData).flat()
+  const selectedWorked = selectedBundleTasks.reduce((sum, task) => sum + getTaskSeconds(task), 0)
+  const selectedAllocated = selectedBundleTasks.reduce(
+    (sum, task) => sum + parseAllocatedSeconds(task.allocationLog?.allocatedHours),
+    0
+  )
+  const populatedCategories = WBS_CATEGORY_META.filter(
+    (category) => (currentBundleData[category.key] || []).length > 0
+  )
 
-                            return (
-                                <button
-                                    key={key}
-                                    onClick={() => setSelectedBundle(key)}
-                                    className={`w-full text-left p-3 rounded-xl transition-all border ${
-                                        isActive ? "bg-white border-green-600 shadow-sm" : "border-transparent hover:bg-white/60 hover:border-gray-200"
-                                    }`}
-                                >
-                                    <p className="text-sm font-bold uppercase leading-tight mb-2 text-black">
-                                        {key.replace(/_/g, " ")}
-                                    </p>
-                                    <div className="flex items-center justify-between">
-                                        <span className={`text-sm font-semibold px-2 py-0.5 border border-black bg-yellow-50 text-black`}>
-                                            {tasks.length} tasks
-                                        </span>
-                                        <div className="flex gap-2 text-sm font-semibold text-black">
-                                            <span>W-{fmtSecs(wSecs)}h</span>
-                                            <span>A-{fmtSecs(aSecs)}h</span>
-                                        </div>
-                                    </div>
-                                </button>
-                            );
-                        })}
-                    </nav>
-                </aside>
-
-                {/* 3. SCROLLABLE GRID AREA */}
-                <main className="flex-1 overflow-y-auto bg-white p-6 scroll-smooth">
-                    <div className="sticky top-[-24px] bg-white/95 backdrop-blur-md pb-4 mb-4 z-10 flex items-center border-l-4 border-l-green-600 pl-3 border-b border-b-gray-200">
-                        <h3 className="text-lg font-bold uppercase tracking-tight text-black">{selectedBundle.replace(/_/g, " ")}</h3>
-                    </div>
-
-                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                        {WBS_CATEGORY_META.map((cat) => {
-                            const tasks = currentBundleData[cat.key] || [];
-                            const totalW = tasks.reduce((s, t) => s + getTaskSeconds(t), 0);
-                            const totalA = tasks.reduce((s, t) => s + parseAllocSecs(t.allocationLog?.allocatedHours), 0);
-
-                            return (
-                                <section
-                                    key={cat.key}
-                                    className="flex flex-col border border-gray-200 rounded-2xl overflow-hidden transition-all h-full bg-white"
-                                >
-                                    {/* Sub-Header */}
-                                    <header className="p-3 border-b flex items-center justify-between bg-white/50 border-gray-200">
-                                        <div className="flex items-center gap-2">
-                                            <div className={`w-2 h-2 rounded-full ${cat.dot}`} />
-                                            <span className="text-sm font-bold uppercase tracking-widest text-black">
-                                                {cat.label}
-                                            </span>
-                                            {cat.isChecking && (
-                                                <span className="text-sm font-semibold px-2 py-0.5 rounded border border-black bg-white text-black uppercase ml-2">Checking</span>
-                                            )}
-                                        </div>
-                                        <div className="text-right">
-                                            <p className="text-sm font-bold text-black">{tasks.length} tasks</p>
-                                            <p className="text-sm font-bold text-black">
-                                                W {fmtSecs(totalW)}h | A {fmtSecs(totalA)}h
-                                            </p>
-                                        </div>
-                                    </header>
-
-                                    {/* Task Row List */}
-                                    <div className="flex-1 max-h-[350px] overflow-y-auto bg-white/40">
-                                        {tasks.length === 0 ? (
-                                            <div className="py-10 text-center opacity-30 text-sm font-bold uppercase tracking-widest text-black">No Tasks</div>
-                                        ) : (
-                                            tasks.map((task, i) => {
-                                                const userName = getAssigneeName(task);
-                                                const initials = getInitials(userName);
-                                                const worked = getTaskSeconds(task);
-                                                const assigned = task.allocationLog?.allocatedHours || "00:00";
-
-                                                return (
-                                                    <div 
-                                                        key={task.id || i} 
-                                                        className="p-3 flex items-center gap-3 border-b last:border-0 bg-white/60 hover:bg-white transition-colors border-gray-200"
-                                                    >
-                                                        {/* Circle Initials Avatar */}
-                                                        <div 
-                                                            className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 border border-gray-200 bg-white text-sm font-bold text-black shadow-sm"
-                                                        >
-                                                            {initials}
-                                                        </div>
-
-                                                        {/* Task Info */}
-                                                        <div className="flex-1 min-w-0">
-                                                            <p className="text-sm font-bold text-black truncate leading-tight uppercase">
-                                                                {task.name || task.title || "Untitled Task"}
-                                                            </p>
-                                                            <p className="text-sm text-black font-semibold truncate mt-0.5">
-                                                                👤 {userName}
-                                                            </p>
-                                                        </div>
-
-                                                        {/* Status & Time */}
-                                                        <div className="flex flex-col items-end gap-1 shrink-0">
-                                                            <span className={`text-sm px-2 py-0.5 rounded-full border uppercase tracking-tighter shadow-sm ${getStatusBadge(task.status)}`}>
-                                                                {(task.status || "N/A").replace(/_/g, " ")}
-                                                            </span>
-                                                            <div className="flex gap-2 text-sm font-semibold text-black">
-                                                                <span>W-{fmtSecs(worked)}h</span>
-                                                                <span>A-{assigned}h</span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })
-                                        )}
-                                    </div>
-                                </section>
-                            );
-                        })}
-                    </div>
-                </main>
-            </div>
+  return (
+    <section className="flex h-[680px] min-h-[560px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 border-l-4 border-l-green-600 bg-slate-50 px-5 py-3">
+        <div>
+          <h2 className="text-sm font-bold uppercase tracking-wide text-slate-900">
+            WBS task breakdown
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Time totals are shown as hours and minutes.
+          </p>
         </div>
-    );
+        <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
+          {totalTaskCount} {totalTaskCount === 1 ? 'task' : 'tasks'}
+        </span>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <aside className="w-64 shrink-0 overflow-y-auto border-r border-slate-200 bg-slate-50/70">
+          <div className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 px-4 py-3">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+              Bundles · {selectedStage === 'ALL' ? 'All stages' : selectedStage}
+            </h3>
+          </div>
+          <nav className="space-y-2 p-2" aria-label="WBS bundles">
+            {bundleKeys.map((key) => {
+              const tasks = Object.values(bundleDataByStage[key] || {}).flat()
+              const worked = tasks.reduce((sum, task) => sum + getTaskSeconds(task), 0)
+              const allocated = tasks.reduce(
+                (sum, task) => sum + parseAllocatedSeconds(task.allocationLog?.allocatedHours),
+                0
+              )
+              const isActive = selectedBundle === key
+
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSelectedBundle(key)}
+                  aria-current={isActive ? 'true' : undefined}
+                  className={`w-full rounded-lg border p-3 text-left transition-colors ${
+                    isActive
+                      ? 'border-green-300 bg-white shadow-sm ring-1 ring-green-100'
+                      : 'border-transparent bg-transparent hover:border-slate-200 hover:bg-white'
+                  }`}
+                >
+                  <span className="mb-2 block text-xs font-bold uppercase leading-5 text-slate-800">
+                    {key.replace(/_/g, ' ')}
+                  </span>
+                  <span className="mb-2 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                    {tasks.length} {tasks.length === 1 ? 'task' : 'tasks'}
+                  </span>
+                  <TimeSummary worked={worked} allocated={allocated} compact />
+                </button>
+              )
+            })}
+          </nav>
+        </aside>
+
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Selected bundle
+              </p>
+              <h3 className="mt-1 text-base font-bold uppercase text-slate-900">
+                {selectedBundle.replace(/_/g, ' ')}
+              </h3>
+              <p className="mt-1 text-[11px] font-medium text-slate-500">
+                Showing {selectedStage === 'ALL' ? 'all stages' : selectedStage}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs font-medium text-slate-500">
+                {selectedBundleTasks.length} {selectedBundleTasks.length === 1 ? 'task' : 'tasks'}
+              </span>
+              <TimeSummary worked={selectedWorked} allocated={selectedAllocated} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {populatedCategories.map((category) => {
+              const tasks = currentBundleData[category.key] || []
+              const totalWorked = tasks.reduce((sum, task) => sum + getTaskSeconds(task), 0)
+              const totalAllocated = tasks.reduce(
+                (sum, task) => sum + parseAllocatedSeconds(task.allocationLog?.allocatedHours),
+                0
+              )
+
+              return (
+                <section
+                  key={category.key}
+                  className="flex min-h-[210px] flex-col overflow-hidden rounded-lg border border-slate-200 bg-white"
+                >
+                  <header className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50/70 p-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${category.color}`} />
+                      <h4 className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                        {category.label}
+                      </h4>
+                      {category.isChecking && (
+                        <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-500">
+                          Checking
+                        </span>
+                      )}
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-[11px] font-semibold text-slate-600">
+                        {tasks.length} {tasks.length === 1 ? 'task' : 'tasks'}
+                      </p>
+                      <p className="mt-0.5 whitespace-nowrap text-[10px] font-medium tabular-nums text-slate-500">
+                        <span className="text-green-700">W {formatDuration(totalWorked)}</span>
+                        <span className="mx-1.5 text-slate-300">·</span>
+                        <span className="text-blue-700">A {formatDuration(totalAllocated)}</span>
+                      </p>
+                    </div>
+                  </header>
+
+                  <div className="max-h-[330px] flex-1 divide-y divide-slate-100 overflow-y-auto">
+                    {tasks.length === 0 ? (
+                      <div className="flex min-h-[120px] items-center justify-center px-4 text-xs font-medium text-slate-400">
+                        No tasks in this category
+                      </div>
+                    ) : (
+                      tasks.map((task, index) => {
+                        const assignee = getAssigneeName(task)
+                        const status = (task.status || 'N/A').replace(/_/g, ' ')
+
+                        return (
+                          <article
+                            key={task.id || index}
+                            className="grid grid-cols-[minmax(0,1fr)_minmax(150px,0.8fr)] items-center gap-3 p-3 transition-colors hover:bg-slate-50"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-600 ring-1 ring-slate-200">
+                                {getInitials(assignee)}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-semibold leading-4 text-slate-800">
+                                  {task.name || task.title || 'Untitled task'}
+                                </p>
+                                <p className="mt-1 truncate text-[11px] text-slate-500">
+                                  {assignee}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="min-w-0">
+                              <div className="mb-1.5 flex justify-end">
+                                <span
+                                  className={`max-w-full truncate rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase ${getStatusColor(task.status)}`}
+                                >
+                                  {status}
+                                </span>
+                              </div>
+                              <TimeSummary
+                                worked={getTaskSeconds(task)}
+                                allocated={parseAllocatedSeconds(
+                                  task.allocationLog?.allocatedHours
+                                )}
+                                compact
+                              />
+                            </div>
+                          </article>
+                        )
+                      })
+                    )}
+                  </div>
+                </section>
+              )
+            })}
+          </div>
+          {populatedCategories.length === 0 && (
+            <div className="rounded-lg border border-dashed border-slate-300 px-4 py-12 text-center text-sm text-slate-500">
+              This bundle has no task details yet.
+            </div>
+          )}
+        </main>
+      </div>
+    </section>
+  )
 }

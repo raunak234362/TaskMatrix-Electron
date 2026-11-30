@@ -278,6 +278,110 @@ static async getRFQFollowupsById(followupId) {
       throw error
     }
   }
+
+
+  //-------------Proposal Share-----------------
+  static async _request(requestPromise, errorMessage) {
+    try {
+      const response = await requestPromise
+      return response.data
+    } catch (error) {
+      console.error(errorMessage, error)
+      throw error
+    }
+  }
+
+  // POST /rfq/{rfqId}/proposal-links - Create external proposal share link
+  static async createProposalLink(rfqId, data = {}) {
+    return RFQService._request(
+      api.post(`rfq/${encodeURIComponent(rfqId)}/proposal-links`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }),
+      'Error creating proposal share link:'
+    )
+  }
+
+  // Alias supporting either (rfqId, data) or (data, rfqId)
+  static async addProposal(rfqIdOrData, dataOrRfqId = {}) {
+    const isFirstArgPayload = typeof rfqIdOrData === 'object' && rfqIdOrData !== null
+    const rfqId = isFirstArgPayload ? dataOrRfqId : rfqIdOrData
+    const data = isFirstArgPayload ? rfqIdOrData : dataOrRfqId
+    return RFQService.createProposalLink(rfqId, data)
+  }
+
+  // GET /rfq/{rfqId}/proposal-links - List proposal share links for an RFQ
+  static async getProposalLinks(rfqId) {
+    return RFQService._request(
+      api.get(`rfq/${encodeURIComponent(rfqId)}/proposal-links`),
+      'Error fetching proposal share links:'
+    )
+  }
+
+  // GET /public/proposals/{token} - Public proposal preview metadata
+  static async getPublicProposal(token) {
+    return RFQService._request(
+      api.get(`public/proposals/${encodeURIComponent(token)}`),
+      'Error fetching public proposal preview:'
+    )
+  }
+
+  // GET /public/proposals/{token}/file - Stream proposal file inline
+  static async viewPublicProposalFile(token) {
+    return RFQService._request(
+      api.get(`public/proposals/${encodeURIComponent(token)}/file`, {
+        responseType: 'blob'
+      }),
+      'Error streaming public proposal file:'
+    )
+  }
+
+  // GET /public/proposals/{token}/download - Download proposal file
+  static async downloadPublicProposalFile(token) {
+    return RFQService._request(
+      api.get(`public/proposals/${encodeURIComponent(token)}/download`, {
+        responseType: 'blob'
+      }),
+      'Error downloading public proposal file:'
+    )
+  }
+
+  // POST /public/proposals/{token}/sign - Digitally sign proposal
+  static async signPublicProposal(token, data = {}) {
+    return RFQService._request(
+      api.post(`public/proposals/${encodeURIComponent(token)}/sign`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }),
+      'Error signing public proposal:'
+    )
+  }
+
+  // POST /public/proposals/{token}/decline - Decline proposal
+  static async declinePublicProposal(token, data = {}) {
+    return RFQService._request(
+      api.post(`public/proposals/${encodeURIComponent(token)}/decline`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }),
+      'Error declining public proposal:'
+    )
+  }
+
+  // POST /public/proposals/{token}/permission-tickets - Request signing permission
+  static async requestProposalSigningPermission(token, data = {}) {
+    return RFQService._request(
+      api.post(`public/proposals/${encodeURIComponent(token)}/permission-tickets`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }),
+      'Error requesting proposal signing permission:'
+    )
+  }
 }
 
 export default RFQService

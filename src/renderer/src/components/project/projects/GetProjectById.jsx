@@ -82,6 +82,7 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
   const [relatedRefreshKey, setRelatedRefreshKey] = useState(0)
   const [error, setError] = useState(null)
   const [activeTab, setActiveTab] = useState('overview')
+  const [selectedWbsStage, setSelectedWbsStage] = useState('ALL')
 
   const [expandedGroups, setExpandedGroups] = useState({
     'Training and Practice': false,
@@ -151,7 +152,11 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
   }
 
   const handleArchiveProject = async () => {
-    if (!window.confirm('Are you sure you want to archive this project? This action manually triggers the file archival process.')) {
+    if (
+      !window.confirm(
+        'Are you sure you want to archive this project? This action manually triggers the file archival process.'
+      )
+    ) {
       return
     }
 
@@ -405,7 +410,7 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
       if (cancelled) return
 
       const [mileResult, rfiResult, subResult, coResult, coordResult, , assistsResult] = results
-      const valueOf = (result) => result.status === 'fulfilled' ? result.value : null
+      const valueOf = (result) => (result.status === 'fulfilled' ? result.value : null)
       const mileRes = valueOf(mileResult)
       const rfiRes = valueOf(rfiResult)
       const subRes = valueOf(subResult)
@@ -420,14 +425,20 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
         rfiArray = Object.values(rfiRes).find(Array.isArray) || []
       }
 
-      if (mileResult.status === 'fulfilled') setMilestones(mileRes?.data || (Array.isArray(mileRes) ? mileRes : []))
+      if (mileResult.status === 'fulfilled')
+        setMilestones(mileRes?.data || (Array.isArray(mileRes) ? mileRes : []))
       if (rfiResult.status === 'fulfilled') setRfiData(rfiArray)
-      if (subResult.status === 'fulfilled') setSubmittalData(subRes?.data || (Array.isArray(subRes) ? subRes : []))
-      if (coResult.status === 'fulfilled') setChangeOrderData(coRes?.data || (Array.isArray(coRes) ? coRes : []))
-      if (coordResult.status === 'fulfilled') setCoordinationDrawings(coordRes?.data || (Array.isArray(coordRes) ? coordRes : []))
+      if (subResult.status === 'fulfilled')
+        setSubmittalData(subRes?.data || (Array.isArray(subRes) ? subRes : []))
+      if (coResult.status === 'fulfilled')
+        setChangeOrderData(coRes?.data || (Array.isArray(coRes) ? coRes : []))
+      if (coordResult.status === 'fulfilled')
+        setCoordinationDrawings(coordRes?.data || (Array.isArray(coordRes) ? coordRes : []))
       const assists = valueOf(assistsResult)
       if (Array.isArray(assists) && assists.length) {
-        setProject((currentProject) => currentProject ? { ...currentProject, assists } : currentProject)
+        setProject((currentProject) =>
+          currentProject ? { ...currentProject, assists } : currentProject
+        )
       }
       setRelatedLoading({
         milestones: false,
@@ -449,15 +460,16 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
   }
 
   useEffect(() => {
+    setSelectedWbsStage('ALL')
     if (id) fetchProject()
   }, [id])
 
   const formatDate = (date) =>
     date
       ? new Date(date).toLocaleString('en-IN', {
-        dateStyle: 'medium',
-        timeStyle: 'short'
-      })
+          dateStyle: 'medium',
+          timeStyle: 'short'
+        })
       : '—'
 
   if (loading)
@@ -493,11 +505,7 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
         {/* Main Content Layout with Sidebar */}
         <div className="flex flex-col lg:flex-row gap-6 items-start">
           {/* Sidebar */}
-          <ProjectSidebar
-            activeTab={activeTab}
-            setActiveTab={setActiveTab}
-            userRole={userRole}
-          />
+          <ProjectSidebar activeTab={activeTab} setActiveTab={setActiveTab} userRole={userRole} />
 
           {/* Tab Content Area */}
           <div className="flex-1 min-w-0 bg-white">
@@ -535,11 +543,12 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
                 <AllDocument projectId={id} project={project} />
               </div>
             )}
-            {activeTab === 'milestones' && (
-              relatedLoading.milestones
-                ? <RelatedDataLoading label="milestones" />
-                : <AllMileStone project={project} onUpdate={fetchProject} />
-            )}
+            {activeTab === 'milestones' &&
+              (relatedLoading.milestones ? (
+                <RelatedDataLoading label="milestones" />
+              ) : (
+                <AllMileStone project={project} onUpdate={fetchProject} />
+              ))}
 
             {/* Team */}
             {activeTab === 'team' && (
@@ -571,14 +580,14 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
                           {(userRole === 'admin' ||
                             userRole === 'system_admin' ||
                             userRole === 'project_manager') && (
-                              <button
-                                onClick={() => handleRemoveAssist(assistId)}
-                                className="text-red-500 hover:text-red-700 p-0.5 rounded-full hover:bg-red-100 transition-colors ml-1"
-                                title="Remove Assist"
-                              >
-                                <X size={12} strokeWidth={3} />
-                              </button>
-                            )}
+                            <button
+                              onClick={() => handleRemoveAssist(assistId)}
+                              className="text-red-500 hover:text-red-700 p-0.5 rounded-full hover:bg-red-100 transition-colors ml-1"
+                              title="Remove Assist"
+                            >
+                              <X size={12} strokeWidth={3} />
+                            </button>
+                          )}
                         </span>
                       )
                     })}
@@ -591,72 +600,88 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
             {activeTab === 'notes' && <AllNotes projectId={id} />}
             {activeTab === 'wbs' && (userRole !== 'staff' || isAssist) && (
               <div className="space-y-6">
-                <WBS id={id} stage={project.stage || ''} />
-                <WbsBreakdownPanel wbsTasksByBundle={wbsTasksByBundle} />
+                <WBS
+                  id={id}
+                  stage={project.stage || ''}
+                  selectedStage={selectedWbsStage}
+                  onStageChange={setSelectedWbsStage}
+                />
+                <WbsBreakdownPanel
+                  wbsTasksByBundle={wbsTasksByBundle}
+                  selectedStage={selectedWbsStage}
+                  projectStage={project.stage || ''}
+                />
               </div>
             )}
 
             {/* RFI */}
-            {activeTab === 'rfi' && (
-              relatedLoading.rfi
-                ? <RelatedDataLoading label="RFIs" />
-                : <RfiLayout
-                    project={project}
-                    rfiData={rfiData}
-                    fetchProject={fetchProject}
-                    canCreate={canCreate}
-                  />
-            )}
+            {activeTab === 'rfi' &&
+              (relatedLoading.rfi ? (
+                <RelatedDataLoading label="RFIs" />
+              ) : (
+                <RfiLayout
+                  project={project}
+                  rfiData={rfiData}
+                  fetchProject={fetchProject}
+                  canCreate={canCreate}
+                />
+              ))}
 
             {/* Submittals */}
-            {activeTab === 'submittals' && (
-              relatedLoading.submittals
-                ? <RelatedDataLoading label="submittals" />
-                : <SubmittalLayout
-                    project={project}
-                    submittalData={submittalData}
-                    projectId={id}
-                    fetchProject={fetchProject}
-                    canCreate={canCreate}
-                  />
-            )}
+            {activeTab === 'submittals' &&
+              (relatedLoading.submittals ? (
+                <RelatedDataLoading label="submittals" />
+              ) : (
+                <SubmittalLayout
+                  project={project}
+                  submittalData={submittalData}
+                  projectId={id}
+                  fetchProject={fetchProject}
+                  canCreate={canCreate}
+                />
+              ))}
 
             {/* CD RFI */}
-            {activeTab === 'CDrfi' && (userRole !== 'staff' || isAssist) && (
-              relatedLoading.rfi
-                ? <RelatedDataLoading label="RFIs" />
-                : <RfiLayout
-                    project={project}
-                    rfiData={rfiData}
-                    fetchProject={fetchProject}
-                    canCreate={canCreate}
-                  />
-            )}
+            {activeTab === 'CDrfi' &&
+              (userRole !== 'staff' || isAssist) &&
+              (relatedLoading.rfi ? (
+                <RelatedDataLoading label="RFIs" />
+              ) : (
+                <RfiLayout
+                  project={project}
+                  rfiData={rfiData}
+                  fetchProject={fetchProject}
+                  canCreate={canCreate}
+                />
+              ))}
 
             {/* CD Submittals */}
-            {activeTab === 'CDsubmittals' && (userRole !== 'staff' || isAssist) && (
-              relatedLoading.submittals
-                ? <RelatedDataLoading label="submittals" />
-                : <SubmittalLayout
-                    project={project}
-                    submittalData={submittalData}
-                    projectId={id}
-                    fetchProject={fetchProject}
-                    canCreate={canCreate}
-                  />
-            )}
+            {activeTab === 'CDsubmittals' &&
+              (userRole !== 'staff' || isAssist) &&
+              (relatedLoading.submittals ? (
+                <RelatedDataLoading label="submittals" />
+              ) : (
+                <SubmittalLayout
+                  project={project}
+                  submittalData={submittalData}
+                  projectId={id}
+                  fetchProject={fetchProject}
+                  canCreate={canCreate}
+                />
+              ))}
 
             {/* Change Order */}
-            {activeTab === 'changeOrder' && (
-              relatedLoading.changeOrders
-                ? <RelatedDataLoading label="change orders" />
-                : <COLayout
-                    project={project}
-                    changeOrderData={changeOrderData}
-                    fetchProject={fetchProject}
-                    canCreate={canCreate}
-                  />
-            )}
+            {activeTab === 'changeOrder' &&
+              (relatedLoading.changeOrders ? (
+                <RelatedDataLoading label="change orders" />
+              ) : (
+                <COLayout
+                  project={project}
+                  changeOrderData={changeOrderData}
+                  fetchProject={fetchProject}
+                  canCreate={canCreate}
+                />
+              ))}
 
             {/* Analytics */}
             {activeTab === 'analytics' && <ProjectAnalyticsDashboard projectId={id} />}
@@ -670,16 +695,15 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
             {activeTab === 'projectNotes' && <AllProjectNotes projectId={id} project={project} />}
 
             {/* Coordination Drawings */}
-            {activeTab === 'coordinationDrawings' && (
-              relatedLoading.coordinationDrawings
-                ? <RelatedDataLoading label="coordination drawings" />
-                : <CoordinationDrawings projectId={id} project={project} />
-            )}
+            {activeTab === 'coordinationDrawings' &&
+              (relatedLoading.coordinationDrawings ? (
+                <RelatedDataLoading label="coordination drawings" />
+              ) : (
+                <CoordinationDrawings projectId={id} project={project} />
+              ))}
 
             {/* Standards Chatbot */}
-            {activeTab === 'standardsChat' && (
-              <StandardsChatbot projectId={id} project={project} />
-            )}
+            {activeTab === 'standardsChat' && <StandardsChatbot projectId={id} project={project} />}
 
             {/* WPR */}
             {activeTab === 'wpr' && (
