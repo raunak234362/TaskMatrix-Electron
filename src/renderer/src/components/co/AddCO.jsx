@@ -46,9 +46,20 @@ const AddCO = ({ project, onSuccess, changeOrderData }) => {
   const [pocs, setPocs] = React.useState([]);
   const [fetchingPocs, setFetchingPocs] = React.useState(false);
 
-  const fabricatorId = project?.fabricatorID || project?.fabricator?.id || project?.fabricator_id;
+  const fabricatorId =
+    project?.fabricatorID ||
+    project?.fabricator_id ||
+    project?.fabricator?.id ||
+    project?.fabricator?._id ||
+    (typeof project?.fabricator === "string" ? project.fabricator : null);
   const selectedFabricator = fabricators?.find(
-    (f) => String(f.id) === String(fabricatorId),
+    (f) => String(f.id || f._id) === String(fabricatorId),
+  );
+  const coPerHourPrice = Number(
+    selectedFabricator?.COPerHourPrice ??
+      project?.fabricator?.COPerHourPrice ??
+      project?.COPerHourPrice ??
+      0,
   );
 
   React.useEffect(() => {
@@ -257,6 +268,7 @@ const AddCO = ({ project, onSuccess, changeOrderData }) => {
           isDraft={true}
           onDraftSubmit={handleFinalSubmit}
           isSubmitting={isSubmitting}
+          coPerHourPrice={coPerHourPrice}
         />
       </div>
     );

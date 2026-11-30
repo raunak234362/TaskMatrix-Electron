@@ -25,9 +25,12 @@ import CalendarLayout from '../layout/CalendarLayout'
 import CommunicationLayout from '../layout/CommunicationLayout'
 import LeaveReportPage from '../pages/LeaveReportPage'
 import TeamLeaveRequestsPage from '../pages/TeamLeaveRequestsPage'
+import PublicProposalPage from '../components/rfq/PublicProposalPage'
+import ProposalPermissionTickets from '../components/rfq/ProposalPermissionTickets'
 
 const routes = [
   { path: '/', Component: Login },
+  { path: '/public/proposals/:token', Component: PublicProposalPage },
   { path: '/co-table', Component: CoTablePage },
   { path: '/change-password', Component: ChangePasswordPage },
   {
@@ -50,6 +53,7 @@ const routes = [
           { path: 'communication-followup', Component: CommunicationLayout },
           { path: 'fabricator', Component: FabricatorPage },
           { path: 'rfq', Component: RFQPage },
+          { path: 'permission-tickets', Component: ProposalPermissionTickets },
           { path: 'connection-designer', Component: ConnectionPage },
           { path: 'invoices', Component: invoicePage },
           { path: 'accounts', Component: AccountPage },

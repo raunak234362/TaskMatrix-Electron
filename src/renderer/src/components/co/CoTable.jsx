@@ -15,10 +15,18 @@ const sumCellValue = (val) => {
   return Number(val) || 0;
 };
 
-const CoTable = ({ coId, onSuccess, isDraft, onDraftSubmit, isSubmitting }) => {
+const CoTable = ({
+  coId,
+  onSuccess,
+  isDraft,
+  onDraftSubmit,
+  isSubmitting,
+  coPerHourPrice = 0,
+}) => {
   const userRole = sessionStorage.getItem("userRole")?.toLowerCase() || "";
   const costAllowedRoles = ["admin", "deputy_manager", "operation_executive", "project_manager_officer", "pmo"];
   const canSeeCost = costAllowedRoles.includes(userRole);
+  const hourlyPrice = Number(coPerHourPrice) || 0;
 
   const activeCols = canSeeCost
     ? ["description", "referenceDoc", "elements", "QtyNo", "hours", "cost", "remarks"]
@@ -28,7 +36,7 @@ const CoTable = ({ coId, onSuccess, isDraft, onDraftSubmit, isSubmitting }) => {
   const [selectedRowIds, setSelectedRowIds] = useState(new Set());
   const [cellMergeMode, setCellMergeMode] = useState(false);
   const [selectedCells, setSelectedCells] = useState(new Set());
-  const { control, handleSubmit, watch } = useForm({
+  const { control, handleSubmit, watch, getValues, setValue } = useForm({
     defaultValues: {
       rows: [
         {
@@ -45,6 +53,16 @@ const CoTable = ({ coId, onSuccess, isDraft, onDraftSubmit, isSubmitting }) => {
   });
 
   const { fields, append, replace } = useFieldArray({ control, name: "rows" });
+
+  useEffect(() => {
+    if (!isDraft) return;
+
+    (getValues("rows") || []).forEach((row, index) => {
+      if (row.hours === "_MERGED_LEFT_" || row.hours === "_MERGED_UP_") return;
+      const hours = Number(row.hours) || 0;
+      setValue(`rows.${index}.cost`, (hours * hourlyPrice).toFixed(2));
+    });
+  }, [getValues, hourlyPrice, isDraft, setValue]);
 
   const fetchTableRows = async () => {
     if (!coId) {
@@ -387,6 +405,21 @@ const CoTable = ({ coId, onSuccess, isDraft, onDraftSubmit, isSubmitting }) => {
 
   return (
     <div className="bg-white p-6 rounded-xl shadow-lg border border-gray-200">
+      {isDraft && canSeeCost && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-green-800">
+              CO Per Hour Price
+            </p>
+            <p className="mt-1 text-lg font-bold text-green-900">
+              ${hourlyPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / hour
+            </p>
+          </div>
+          <p className="text-xs text-green-800">
+            Row cost is prefilled as hours × CO per hour price.
+          </p>
+        </div>
+      )}
       {cellMergeMode && (
         <div className="mb-4 bg-green-50 border border-green-200 p-3 rounded-lg flex items-center justify-between">
           <span className="text-xs text-green-800 font-medium">
@@ -526,6 +559,18 @@ const CoTable = ({ coId, onSuccess, isDraft, onDraftSubmit, isSubmitting }) => {
                                   <input
                                     {...field}
                                     type="number"
+                                    step={colName === "QtyNo" ? "1" : "0.01"}
+                                    onChange={(event) => {
+                                      field.onChange(event);
+                                      if (isDraft && colName === "hours") {
+                                        const hours = Number(event.target.value) || 0;
+                                        setValue(
+                                          `rows.${index}.cost`,
+                                          (hours * hourlyPrice).toFixed(2),
+                                          { shouldDirty: true },
+                                        );
+                                      }
+                                    }}
                                     style={{
                                       width: `${Math.max(String(field.value ?? "").length, 2) + 2}ch`,
                                       minWidth: "3.5rem",

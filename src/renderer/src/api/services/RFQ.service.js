@@ -382,6 +382,26 @@ static async getRFQFollowupsById(followupId) {
       'Error requesting proposal signing permission:'
     )
   }
+
+  // GET /permission-tickets - List signing permission tickets for internal review
+  static async getProposalPermissionTickets(params = {}) {
+    return RFQService._request(
+      api.get('permission-tickets', { params }),
+      'Error fetching proposal signing permission tickets:'
+    )
+  }
+
+  // PATCH /permission-tickets/{ticketId} - Approve or reject a signing permission ticket
+  static async reviewProposalPermissionTicket(ticketId, data = {}) {
+    return RFQService._request(
+      api.patch(`permission-tickets/${encodeURIComponent(ticketId)}`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }),
+      'Error reviewing proposal signing permission ticket:'
+    )
+  }
 }
 
 export default RFQService

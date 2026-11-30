@@ -28,11 +28,13 @@ jobs:
         run: |
           echo "VITE_BASE_URL=$VITE_BASE_URL" > .env
           echo "VITE_SOCKET_URL=$VITE_SOCKET_URL" >> .env
+          echo "VITE_PUBLIC_APP_URL=$VITE_PUBLIC_APP_URL" >> .env
           echo "VITE_GITHUB_TOKEN_WBTIT=$VITE_GITHUB_TOKEN_WBTIT" >> .env
           echo "VITE_GITHUB_TOKEN_RAUNAK=$VITE_GITHUB_TOKEN_RAUNAK" >> .env
         env:
           VITE_BASE_URL: ${{ secrets.VITE_BASE_URL }}
           VITE_SOCKET_URL: ${{ secrets.VITE_SOCKET_URL }}
+          VITE_PUBLIC_APP_URL: ${{ secrets.VITE_PUBLIC_APP_URL }}
           VITE_GITHUB_TOKEN_WBTIT: ${{ secrets.VITE_GITHUB_TOKEN_WBTIT }}
           VITE_GITHUB_TOKEN_RAUNAK: ${{ secrets.VITE_GITHUB_TOKEN_RAUNAK }}
 
@@ -87,11 +89,13 @@ jobs:
         run: |
           echo "VITE_BASE_URL=$VITE_BASE_URL" > .env
           echo "VITE_SOCKET_URL=$VITE_SOCKET_URL" >> .env
+          echo "VITE_PUBLIC_APP_URL=$VITE_PUBLIC_APP_URL" >> .env
           echo "VITE_GITHUB_TOKEN_WBTIT=$VITE_GITHUB_TOKEN_WBTIT" >> .env
           echo "VITE_GITHUB_TOKEN_RAUNAK=$VITE_GITHUB_TOKEN_RAUNAK" >> .env
         env:
           VITE_BASE_URL: ${{ secrets.VITE_BASE_URL }}
           VITE_SOCKET_URL: ${{ secrets.VITE_SOCKET_URL }}
+          VITE_PUBLIC_APP_URL: ${{ secrets.VITE_PUBLIC_APP_URL }}
           VITE_GITHUB_TOKEN_WBTIT: ${{ secrets.VITE_GITHUB_TOKEN_WBTIT }}
           VITE_GITHUB_TOKEN_RAUNAK: ${{ secrets.VITE_GITHUB_TOKEN_RAUNAK }}
 
@@ -141,11 +145,13 @@ jobs:
         run: |
           echo "VITE_BASE_URL=$VITE_BASE_URL" > .env
           echo "VITE_SOCKET_URL=$VITE_SOCKET_URL" >> .env
+          echo "VITE_PUBLIC_APP_URL=$VITE_PUBLIC_APP_URL" >> .env
           echo "VITE_GITHUB_TOKEN_WBTIT=$VITE_GITHUB_TOKEN_WBTIT" >> .env
           echo "VITE_GITHUB_TOKEN_RAUNAK=$VITE_GITHUB_TOKEN_RAUNAK" >> .env
         env:
           VITE_BASE_URL: ${{ secrets.VITE_BASE_URL }}
           VITE_SOCKET_URL: ${{ secrets.VITE_SOCKET_URL }}
+          VITE_PUBLIC_APP_URL: ${{ secrets.VITE_PUBLIC_APP_URL }}
           VITE_GITHUB_TOKEN_WBTIT: ${{ secrets.VITE_GITHUB_TOKEN_WBTIT }}
           VITE_GITHUB_TOKEN_RAUNAK: ${{ secrets.VITE_GITHUB_TOKEN_RAUNAK }}
 

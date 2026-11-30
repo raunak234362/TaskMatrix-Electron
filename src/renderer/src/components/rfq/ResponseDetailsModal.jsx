@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Service from "../../api/Service";
 
 import RichTextEditor from "../fields/RichTextEditor";
@@ -7,7 +7,130 @@ import MultipleFileUpload from "../fields/MultipleFileUpload";
 import RenderFiles from "../common/RenderFiles";
 import { toast } from "react-toastify";
 import { createPortal } from "react-dom";
+import { getBaseURL } from "../../api/backendConfig";
 
+const getPublicProposalPageUrl = (token) => {
+  try {
+    const publicAppUrl = import.meta.env.VITE_PUBLIC_APP_URL?.trim();
+    const currentUrl = publicAppUrl || window.location.href;
+    const url = new URL(currentUrl);
+    if (url.protocol === "file:") return "";
+    url.hash = `/public/proposals/${encodeURIComponent(token)}`;
+    return url.toString();
+  } catch (error) {
+    console.error("Could not build the public proposal page URL:", error);
+    return "";
+  }
+};
+
+const getProposalShareUrl = (link) => {
+  const linkDataCandidates = [link, link?.data, link?.data?.data];
+  const token = linkDataCandidates
+    .map((linkData) => linkData?.token || linkData?.shareToken)
+    .find(Boolean);
+  if (token) {
+    const publicPageUrl = getPublicProposalPageUrl(token);
+    if (publicPageUrl) return publicPageUrl;
+  }
+
+  const normalizeShareUrl = (value) => {
+    const url = String(value || "").trim();
+    const apiBaseUrl = getBaseURL();
+    if (!url || !apiBaseUrl) return url;
+
+    const apiBase = new URL(apiBaseUrl);
+    if (/^https?:\/\//i.test(url)) {
+      const parsedUrl = new URL(url);
+      if (["localhost", "127.0.0.1"].includes(parsedUrl.hostname)) {
+        parsedUrl.protocol = apiBase.protocol;
+        parsedUrl.host = apiBase.host;
+      }
+      return parsedUrl.toString();
+    }
+
+    if (url.startsWith("//")) return `${apiBase.protocol}${url}`;
+
+    const path = url.match(/^[^/]+:\d+(\/.*)$/)?.[1] || url;
+    return `${apiBase.origin}/${path.replace(/^\/+/, "")}`;
+  };
+
+  for (const linkData of linkDataCandidates) {
+    const url =
+      linkData?.shareUrl ||
+      linkData?.publicUrl ||
+      linkData?.previewUrl ||
+      linkData?.url ||
+      linkData?.link;
+    if (typeof url === "string" && url.trim()) return normalizeShareUrl(url);
+  }
+
+  if (token) {
+    return "";
+  }
+
+  return "";
+};
+
+const getProposalLinks = (response) => {
+  const links = Array.isArray(response)
+    ? response
+    : response?.data?.proposalLinks ||
+      response?.proposalLinks ||
+      response?.data?.links ||
+      response?.links ||
+      response?.data ||
+      [];
+  return Array.isArray(links) ? links : [];
+};
+
+const findExistingProposalLink = (response, responseId, fileId, recipientId, recipientEmail) =>
+  getProposalLinks(response).find((link) => {
+    const linkResponseId = link.rfqResponseId || link.responseId || link.rfqResponse?.id;
+    const linkFileId = link.proposalFileId || link.fileId || link.proposalFile?.id;
+    const expiresAt = link.expiresAt ? new Date(link.expiresAt).getTime() : Infinity;
+    const recipients = Array.isArray(link.recipients) ? link.recipients : [];
+    const recipientMatches =
+      !recipientId ||
+      recipients.length === 0 ||
+      recipients.some(
+        (recipient) =>
+          String(recipient.userId || recipient.id || "") === String(recipientId) ||
+          String(recipient.email || "").toLowerCase() === String(recipientEmail || "").toLowerCase()
+      );
+
+    return (
+      String(linkResponseId || "") === String(responseId) &&
+      String(linkFileId || "") === String(fileId) &&
+      expiresAt > Date.now() &&
+      link.isActive !== false &&
+      !link.revokedAt &&
+      recipientMatches
+    );
+  });
+
+const copyToClipboard = async (text) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {
+    const textArea = document.createElement("textarea");
+    textArea.value = text;
+    textArea.setAttribute("readonly", "");
+    textArea.style.position = "fixed";
+    textArea.style.opacity = "0";
+    document.body.appendChild(textArea);
+    try {
+      textArea.focus();
+      textArea.select();
+      const copied = document.execCommand("copy");
+      if (!copied) {
+        throw new Error("Clipboard copy was not successful.");
+      }
+    } finally {
+      textArea.remove();
+    }
+  }
+};
 
 const ResponseDetailsModal = ({
   response: initialResponse,
@@ -24,6 +147,8 @@ const ResponseDetailsModal = ({
   const [rfqDetails, setRfqDetails] = useState(null);
   const [localResponse, setLocalResponse] = useState(initialResponse);
   const [proposalShare, setProposalShare] = useState(null);
+  const [generatedProposalLink, setGeneratedProposalLink] = useState("");
+  const isCheckingProposalLink = useRef(false);
   const [fabricatorPocs, setFabricatorPocs] = useState([]);
   const [selectedPocId, setSelectedPocId] = useState("");
   const [isLoadingPocs, setIsLoadingPocs] = useState(false);
@@ -185,37 +310,21 @@ const ResponseDetailsModal = ({
     setIsCreatingProposalLink(true);
     try {
       const linksResponse = await Service.getProposalLinks(localResponse.rfqId);
-      const existingLinks = Array.isArray(linksResponse)
-        ? linksResponse
-        : linksResponse?.data?.proposalLinks || linksResponse?.proposalLinks || linksResponse?.data?.links || linksResponse?.links || linksResponse?.data || [];
-      const existingLink = (Array.isArray(existingLinks) ? existingLinks : []).find((link) => {
-        const responseId = link.rfqResponseId || link.responseId || link.rfqResponse?.id;
-        const fileId = link.proposalFileId || link.fileId || link.proposalFile?.id;
-        const expiry = link.expiresAt ? new Date(link.expiresAt).getTime() : Infinity;
-        const linkRecipients = Array.isArray(link.recipients) ? link.recipients : [];
-        const recipientMatches = linkRecipients.length === 0 || linkRecipients.some((recipient) =>
-          String(recipient.userId || recipient.id || "") === String(recipientUserId) ||
-          String(recipient.email || "").toLowerCase() === String(recipientEmail).toLowerCase()
-        );
-        return String(responseId || "") === String(proposalShare.responseId) &&
-          String(fileId || "") === String(proposalShare.file.id) &&
-          expiry > Date.now() && recipientMatches;
-      });
+      const existingLink = findExistingProposalLink(
+        linksResponse,
+        proposalShare.responseId,
+        proposalShare.file.id,
+        recipientUserId,
+        recipientEmail
+      );
       if (existingLink) {
-        const existingUrl = existingLink.shareUrl || existingLink.publicUrl || existingLink.url || existingLink.link;
-        if (!existingUrl) {
-          toast.error("An existing proposal link was found, but it did not include a share URL.");
+        const existingUrl = getProposalShareUrl(existingLink);
+        if (existingUrl) {
+          setGeneratedProposalLink(existingUrl);
+          toast.info("Existing proposal link is ready to copy.");
           return;
         }
-        try {
-          await navigator.clipboard.writeText(existingUrl);
-          toast.success("Existing proposal share link copied to clipboard.");
-        } catch (clipboardError) {
-          toast.success("Existing proposal share link found, but could not copy it.");
-          console.error("Could not copy existing proposal share link:", clipboardError);
-        }
-        setProposalShare(null);
-        return;
+        toast.warning("The existing link has no usable URL. Creating a replacement link.");
       }
 
       const result = await Service.createProposalLink(localResponse.rfqId, {
@@ -229,30 +338,71 @@ const ResponseDetailsModal = ({
           userId: recipientUserId
         }]
       });
-      const shareUrl = result?.shareUrl || result?.data?.shareUrl || result?.url;
-      if (shareUrl) {
-        try {
-          await navigator.clipboard.writeText(shareUrl);
-          toast.success("Proposal share link copied to clipboard.");
-        } catch (clipboardError) {
-          toast.success("Proposal share link created, but could not copy it.");
-          console.error("Could not copy proposal share link:", clipboardError);
-        }
-      } else {
-        toast.success("Proposal share link created.");
+      const shareUrl = getProposalShareUrl(result);
+      if (!shareUrl) {
+        toast.error("Proposal link was created, but the response did not include a share URL.");
+        return;
       }
-      setProposalShare(null);
+      setGeneratedProposalLink(shareUrl);
+      toast.success("Proposal link created. Copy it using the button below.");
     } catch (error) {
+      console.error("Could not create proposal share link:", error);
       toast.error("Could not create proposal share link.");
     } finally {
       setIsCreatingProposalLink(false);
     }
   };
 
-  const openProposalShare = (response, file) => {
-    setProposalShare({ responseId: response.id, file });
+  const handleCopyProposalLink = async () => {
+    try {
+      await copyToClipboard(generatedProposalLink);
+      toast.success("Proposal link copied to clipboard.");
+    } catch (error) {
+      console.error("Could not copy proposal share link:", error);
+      toast.error("Could not copy the proposal link. Select and copy it manually.");
+    }
+  };
+
+  const openProposalShare = async (response, file) => {
+    if (isCheckingProposalLink.current) return;
+    isCheckingProposalLink.current = true;
+    const shareRequest = { responseId: response.id, file };
+    setGeneratedProposalLink("");
     setSelectedPocId("");
     setFabricatorPocs([]);
+
+    try {
+      const linksResponse = await Service.getProposalLinks(localResponse.rfqId);
+      const existingLink = findExistingProposalLink(
+        linksResponse,
+        shareRequest.responseId,
+        file.id
+      );
+      if (existingLink) {
+        const existingUrl = getProposalShareUrl(existingLink);
+        if (existingUrl) {
+          try {
+            await copyToClipboard(existingUrl);
+            toast.success("Existing proposal link copied to clipboard.");
+            return;
+          } catch (error) {
+            console.error("Could not copy existing proposal link:", error);
+            setGeneratedProposalLink(existingUrl);
+            setProposalShare(shareRequest);
+            toast.error("Could not copy the existing link. It is shown so you can copy it manually.");
+            return;
+          }
+        }
+        toast.info("An existing link has no usable URL. Generate a replacement link.");
+      }
+    } catch (error) {
+      console.error("Could not check existing proposal links:", error);
+      toast.error("Could not check for an existing link. You can still create one.");
+    } finally {
+      isCheckingProposalLink.current = false;
+    }
+
+    setProposalShare(shareRequest);
   };
 
   const getInitials = (firstName, lastName, username) => {
@@ -588,24 +738,84 @@ const ResponseDetailsModal = ({
               </div>
               <button type="button" className="border border-black px-3 py-1 text-xs font-bold" onClick={() => setProposalShare(null)} disabled={isCreatingProposalLink}>CLOSE</button>
             </div>
-            <label className="block text-xs font-bold uppercase">Fabricator POC
-              <select required value={selectedPocId} onChange={(e) => setSelectedPocId(e.target.value)} disabled={isLoadingPocs || fabricatorPocs.length === 0} className="mt-1 w-full border border-gray-300 bg-white p-2 text-sm font-normal normal-case disabled:bg-gray-100">
-                <option value="">{isLoadingPocs ? "Loading POCs..." : fabricatorPocs.length ? "Select a POC" : "No POCs available"}</option>
-                {fabricatorPocs.map((poc) => {
-                  const id = poc.id || poc._id || poc.userId;
-                  const name = [poc.firstName, poc.middleName, poc.lastName].filter(Boolean).join(" ").trim() || poc.name || poc.username;
-                  return id && name ? <option key={id} value={String(id)}>{name}{poc.designation ? ` — ${poc.designation}` : ""}</option> : null;
-                })}
-              </select>
-            </label>
-            <label className="block text-xs font-bold uppercase">Link expires
-              <input required type="datetime-local" min={new Date().toISOString().slice(0, 16)} value={proposalExpiresAt} onChange={(e) => setProposalExpiresAt(e.target.value)} className="mt-1 w-full border border-gray-300 p-2 text-sm font-normal normal-case" />
-            </label>
-            <div className="flex justify-end">
-              <button type="submit" disabled={isCreatingProposalLink} className="bg-[#dbe8d3] px-5 py-2 text-xs font-bold uppercase disabled:opacity-50">
-                {isCreatingProposalLink ? "Creating..." : "Create and Copy Link"}
-              </button>
-            </div>
+            {generatedProposalLink ? (
+              <div className="space-y-2">
+                <label htmlFor="generated-proposal-link" className="block text-xs font-bold uppercase">
+                  Proposal link
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="generated-proposal-link"
+                    type="text"
+                    readOnly
+                    value={generatedProposalLink}
+                    onFocus={(event) => event.target.select()}
+                    className="min-w-0 flex-1 border border-gray-300 bg-gray-50 p-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyProposalLink}
+                    className="shrink-0 bg-[#dbe8d3] px-4 py-2 text-xs font-bold uppercase"
+                  >
+                    Copy link
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <label className="block text-xs font-bold uppercase">
+                  Fabricator POC
+                  <select
+                    required
+                    value={selectedPocId}
+                    onChange={(event) => setSelectedPocId(event.target.value)}
+                    disabled={isLoadingPocs || fabricatorPocs.length === 0}
+                    className="mt-1 w-full border border-gray-300 bg-white p-2 text-sm font-normal normal-case disabled:bg-gray-100"
+                  >
+                    <option value="">
+                      {isLoadingPocs
+                        ? "Loading POCs..."
+                        : fabricatorPocs.length
+                          ? "Select a POC"
+                          : "No POCs available"}
+                    </option>
+                    {fabricatorPocs.map((poc) => {
+                      const id = poc.id || poc._id || poc.userId;
+                      const name =
+                        [poc.firstName, poc.middleName, poc.lastName].filter(Boolean).join(" ").trim() ||
+                        poc.name ||
+                        poc.username;
+                      return id && name ? (
+                        <option key={id} value={String(id)}>
+                          {name}
+                          {poc.designation ? ` — ${poc.designation}` : ""}
+                        </option>
+                      ) : null;
+                    })}
+                  </select>
+                </label>
+                <label className="block text-xs font-bold uppercase">
+                  Link expires
+                  <input
+                    required
+                    type="datetime-local"
+                    min={new Date().toISOString().slice(0, 16)}
+                    value={proposalExpiresAt}
+                    onChange={(event) => setProposalExpiresAt(event.target.value)}
+                    className="mt-1 w-full border border-gray-300 p-2 text-sm font-normal normal-case"
+                  />
+                </label>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isCreatingProposalLink}
+                    className="bg-[#dbe8d3] px-5 py-2 text-xs font-bold uppercase disabled:opacity-50"
+                  >
+                    {isCreatingProposalLink ? "Creating..." : "Create Link"}
+                  </button>
+                </div>
+              </>
+            )}
           </form>
         </div>,
         document.body

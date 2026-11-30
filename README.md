@@ -23,6 +23,14 @@ VITE_BASE_URL=https://your-taskmatrix-host.example/v1/
 
 `VITE_BASE_URL` is required for normal API requests, file links, and the Socket.IO host. The client derives the socket host by removing `/v1/` and appends `/v1/` for API requests. Keep the trailing slash and use the URL scheme and host that your backend serves.
 
+For proposal links opened by external recipients, optionally set the public web application's origin:
+
+```dotenv
+VITE_PUBLIC_APP_URL=https://your-taskmatrix-web.example
+```
+
+The public proposal page uses this URL when it must construct a link from an API token. The web application must serve the `/public/proposals/:token` route; Electron's local `file://` URL is not shareable externally. If the API returns a complete `previewUrl`, that URL is used instead.
+
 If the Socket.IO endpoint uses a different origin from the API, set its origin separately. This value is also used as the Vite development proxy target:
 
 ```dotenv
@@ -40,7 +48,7 @@ VITE_GITHUB_TOKEN_RAUNAK=your_read_only_token
 
 Without these values, public repository requests can still work subject to GitHub's unauthenticated rate limits. `VITE_*` values are embedded in the renderer bundle and can be extracted from a distributed app. Do not put write-capable or otherwise sensitive credentials here; use narrowly scoped read-only access and treat any bundled token as public.
 
-The GitHub Actions release workflow expects repository secrets named `VITE_BASE_URL`, `VITE_SOCKET_URL`, `VITE_GITHUB_TOKEN_WBTIT`, and `VITE_GITHUB_TOKEN_RAUNAK` when it creates its build environment. GitHub token secrets may be omitted if the optional integration does not need them. Set the URL secrets to the deployment you intend to ship against.
+The GitHub Actions release workflow expects repository secrets named `VITE_BASE_URL`, `VITE_SOCKET_URL`, `VITE_GITHUB_TOKEN_WBTIT`, and `VITE_GITHUB_TOKEN_RAUNAK` when it creates its build environment. GitHub token secrets may be omitted if the optional integration does not need them. Set `VITE_PUBLIC_APP_URL` as a repository secret too when release builds need to generate public proposal links.
 
 ## Install and run
 

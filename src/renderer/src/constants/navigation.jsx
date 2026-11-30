@@ -15,7 +15,8 @@ import {
     Factory,
     FileText,
     Calendar,
-    CalendarCheck
+    CalendarCheck,
+    ShieldCheck
 } from 'lucide-react'
 
 export const navItems = [
@@ -85,6 +86,12 @@ export const navItems = [
             'client',
             'sales'
         ]
+    },
+    {
+        label: 'Proposal Permission Tickets',
+        to: 'permission-tickets',
+        icon: <ShieldCheck />,
+        roles: ['admin', 'deputy_manager', 'operation_executive']
     },
     {
         label: 'Estimations',
