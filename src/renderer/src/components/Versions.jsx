@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import platform from '../platform'
 
 function Versions() {
-  const [versions] = useState(() => window.api?.getVersions?.() ?? {})
+  const [versions] = useState(() => platform.getVersions())
 
   return (
     <ul className="versions">

@@ -315,7 +315,7 @@ const PublicProposalPage = () => {
   const fabricatorName = proposal?.fabricatorName || proposal?.fabricator?.name || recipient.fabName
 
   return (
-    <main className="h-screen overflow-y-auto bg-slate-50 px-4 py-8 pb-12 text-slate-900 sm:px-8">
+    <main className="h-screen h-dvh overflow-y-auto bg-slate-50 px-4 py-8 pb-12 text-slate-900 sm:px-8 safe-area-shell">
       <div className="mx-auto max-w-6xl">
         <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>

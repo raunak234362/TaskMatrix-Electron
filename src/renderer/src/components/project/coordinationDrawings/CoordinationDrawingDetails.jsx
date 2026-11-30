@@ -7,6 +7,8 @@ import AddCoordinationDrawingResponse from './AddCoordinationDrawingResponse';
 import { getBaseURL } from '../../../api/backendConfig';
 import { toast } from 'react-toastify';
 import RenderFiles from '../../ui/RenderFiles';
+import platform from '../../../platform';
+import { getAuthSessionItem } from '../../../utils/authSession';
 import {
   getEffectiveDisplayName,
   getInitialsFromName
@@ -159,7 +161,7 @@ const CoordinationDrawingDetails = ({ drawingId, project, onBack }) => {
     const downloadUrl = `${baseURL}/v1/${endpoint}`;
 
     try {
-      const token = sessionStorage.getItem("token");
+      const token = getAuthSessionItem("token");
       const response = await fetch(downloadUrl, {
         headers: {
           Authorization: `Bearer ${token}`,
@@ -169,16 +171,7 @@ const CoordinationDrawingDetails = ({ drawingId, project, onBack }) => {
       if (!response.ok) throw new Error("Download failed");
 
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = originalName || "download";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => {
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-      }, 1000);
+      await platform.files.save({ blob, filename: originalName || "download" });
     } catch (error) {
       console.error("Error downloading file:", error);
       toast.error("Error downloading file");

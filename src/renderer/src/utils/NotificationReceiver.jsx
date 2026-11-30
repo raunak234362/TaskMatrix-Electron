@@ -5,22 +5,18 @@ import socket from "../socket";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
 import { setActiveDetail } from "../store/uiSlice";
+import platform from "../platform";
 
 const NotificationReceiver = () => {
     const staffData = useSelector((state) => state?.userData?.staffData);
 
     const dispatch = useDispatch();
 
-    // Send a native OS desktop notification via Electron main process IPC.
-    // This works even when the app is minimized or not in focus.
+    // Send a native OS or Web Notification via platform adapter.
     const sendDesktopNotification = async (title, message) => {
         try {
-            if (window.api?.showNotification) {
-                const result = await window.api.showNotification({ title, body: message });
-                console.log('[NotificationReceiver] Desktop notification result:', result);
-            } else {
-                console.warn('[NotificationReceiver] Desktop notifications are unavailable.');
-            }
+            const result = await platform.notifications.show({ title, body: message });
+            console.log('[NotificationReceiver] Desktop notification result:', result);
         } catch (err) {
             console.error('[NotificationReceiver] Failed to send desktop notification:', err);
         }

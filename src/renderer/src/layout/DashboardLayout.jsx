@@ -10,12 +10,12 @@ const Layout = () => {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const isAnyModalOpen = useSelector((state) => state.userInfo.isAnyModalOpen);
 
-  // Close sidebar automatically when resizing from mobile → desktop
+  // Close sidebar automatically when resizing across tablet/mobile (< 1024px) and desktop
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth < 768) {
+      if (window.innerWidth < 1024) {
         setIsMobileOpen(false);
-      } else if (window.innerWidth >= 768 && window.innerWidth < 1200) {
+      } else if (window.innerWidth >= 1024 && window.innerWidth < 1280) {
         setIsMinimized(true);
       } else {
         setIsMinimized(false);
@@ -27,7 +27,7 @@ const Layout = () => {
   }, []);
 
   const toggleSidebar = () => {
-    if (window.innerWidth < 768) {
+    if (window.innerWidth < 1024) {
       setIsMobileOpen((prev) => !prev);
     } else {
       setIsMinimized((prev) => !prev);
@@ -37,10 +37,10 @@ const Layout = () => {
   const isChatPage = location.pathname.includes('/chats');
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-white font-sans text-[#1f2933]">
-      {/* Sidebar Area - Desktop */}
+    <div className="flex h-screen h-dvh w-screen overflow-hidden bg-white font-sans text-[#1f2933] safe-area-shell">
+      {/* Sidebar Area - Desktop (>= 1024px) */}
       {!isAnyModalOpen && (
-        <div className="hidden md:flex relative z-20 h-full bg-white">
+        <div className="hidden lg:flex relative z-20 h-full bg-white">
           <Sidebar
             isMinimized={isMinimized}
             toggleSidebar={toggleSidebar}
@@ -49,17 +49,17 @@ const Layout = () => {
         </div>
       )}
 
-      {/* Mobile Sidebar Overlay */}
+      {/* Tablet / Mobile Sidebar Overlay (< 1024px) */}
       {isMobileOpen && !isAnyModalOpen && (
         <div
-          className="fixed inset-0 z-60 bg-black/50 md:hidden transition-opacity"
+          className="fixed inset-0 z-60 bg-black/50 lg:hidden transition-opacity"
           onClick={() => setIsMobileOpen(false)}
         />
       )}
 
-      {/* Mobile Sidebar */}
+      {/* Tablet / Mobile Sidebar Drawer (< 1024px) */}
       {!isAnyModalOpen && (
-        <div className={`md:hidden fixed inset-y-0 left-0 z-70 bg-white shadow-xl transition-transform duration-300 ${isMobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className={`lg:hidden fixed inset-y-0 left-0 z-70 bg-white shadow-xl transition-transform duration-300 ${isMobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
           <Sidebar
             isMinimized={false}
             toggleSidebar={() => setIsMobileOpen(false)}
@@ -77,7 +77,7 @@ const Layout = () => {
           </div>
         )}
 
-        <main className={`flex flex-col flex-1 w-full min-w-0 min-h-0 custom-scrollbar relative ${isAnyModalOpen ? 'p-0' : 'p-6'} ${isChatPage ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}>
+        <main className={`flex flex-col flex-1 w-full min-w-0 min-h-0 custom-scrollbar relative ${isAnyModalOpen ? 'p-0' : 'p-4 md:p-6'} ${isChatPage ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}>
           <Outlet />
         </main>
       </div>

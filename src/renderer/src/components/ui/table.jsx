@@ -390,7 +390,7 @@ export default function DataTable({
                 propOnColumnFiltersChange?.([]);
                 onClearFilters?.();
               }}
-              className="px-6 py-1.5 bg-green-50 text-black border-2 border-green-700/80 rounded-none hover:bg-green-100 transition-all font-semibold text-sm uppercase tracking-normal shadow-sm flex items-center"
+              className="touch-target px-6 py-1.5 bg-green-50 text-black border-2 border-green-700/80 rounded-none hover:bg-green-100 transition-all font-semibold text-sm uppercase tracking-normal shadow-sm flex items-center"
             >
               <X className="w-4 h-4 mr-2 text-black" /> Clear Filters
             </button>
@@ -413,7 +413,7 @@ export default function DataTable({
         )
       ) : (
         <div className="w-full">
-          <div className="max-h-[800px] overflow-y-auto overflow-x-auto">
+          <div className="max-h-[800px] overflow-y-auto overflow-x-auto touch-pan-x overscroll-x-contain">
             <table className="min-w-full divide-y-0">
               <thead className="bg-gray-50 sticky top-0 z-10">
                 {table.getHeaderGroups().map((hg) => (
@@ -522,14 +522,14 @@ export default function DataTable({
           <Button
             disabled={!table.getCanPreviousPage()}
             onClick={() => table.previousPage()}
-            className="px-3 py-1 border border-gray-200 rounded-none disabled:opacity-50 text-black font-semibold text-sm"
+            className="touch-target px-3 py-1 border border-gray-200 rounded-none disabled:opacity-50 text-black font-semibold text-sm"
           >
             {"<"}
           </Button>
           <Button
             disabled={!table.getCanNextPage()}
             onClick={() => table.nextPage()}
-            className="px-3 py-1 border border-gray-200 rounded-none disabled:opacity-50 text-black font-semibold text-sm"
+            className="touch-target px-3 py-1 border border-gray-200 rounded-none disabled:opacity-50 text-black font-semibold text-sm"
           >
             {">"}
           </Button>

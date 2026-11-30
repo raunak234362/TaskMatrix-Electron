@@ -1,4 +1,5 @@
 import { createSlice } from '@reduxjs/toolkit'
+import { removeAuthSessionItem, setAuthSessionItem } from '../utils/authSession'
 
 // Initial state
 const initialState = {
@@ -17,10 +18,10 @@ const userSlice = createSlice({
   reducers: {
     login: (state, action) => {
       state.userDetail = action.payload
-      const token = action.payload.token
+      const token = action.payload?.token ?? (typeof action.payload === 'string' ? action.payload : null)
       if (token) {
         state.token = token
-        sessionStorage.setItem('token', token)
+        setAuthSessionItem('token', token)
       }
     },
     setUserData: (state, action) => {
@@ -63,11 +64,11 @@ const userSlice = createSlice({
     logout: (state) => {
       state.token = false
       state.userDetail = null
-      sessionStorage.removeItem('token')
+      removeAuthSessionItem('token')
     },
     updatetoken: (state, action) => {
       state.token = action.payload.token
-      sessionStorage.setItem('token', action.payload.token)
+      setAuthSessionItem('token', action.payload.token)
     },
     setModalOpen: (state, action) => {
       state.isAnyModalOpen = action.payload

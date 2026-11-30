@@ -402,6 +402,78 @@ static async getRFQFollowupsById(followupId) {
       'Error reviewing proposal signing permission ticket:'
     )
   }
+
+  // GET /rfq/{rfqId}/proposal-links - List proposal share links for an RFQ
+  static async getProposalLinks(rfqId) {
+    return RFQService._request(
+      api.get(`rfq/${encodeURIComponent(rfqId)}/proposal-links`),
+      'Error fetching proposal share links:'
+    )
+  }
+
+  // GET /public/proposals/{token} - Public proposal preview metadata
+  static async getPublicProposal(token) {
+    return RFQService._request(
+      api.get(`public/proposals/${encodeURIComponent(token)}`),
+      'Error fetching public proposal preview:'
+    )
+  }
+
+  // GET /public/proposals/{token}/file - Stream proposal file inline
+  static async viewPublicProposalFile(token) {
+    return RFQService._request(
+      api.get(`public/proposals/${encodeURIComponent(token)}/file`, {
+        responseType: 'blob'
+      }),
+      'Error streaming public proposal file:'
+    )
+  }
+
+  // GET /public/proposals/{token}/download - Download proposal file
+  static async downloadPublicProposalFile(token) {
+    return RFQService._request(
+      api.get(`public/proposals/${encodeURIComponent(token)}/download`, {
+        responseType: 'blob'
+      }),
+      'Error downloading public proposal file:'
+    )
+  }
+
+  // POST /public/proposals/{token}/sign - Digitally sign proposal
+  static async signPublicProposal(token, data = {}) {
+    return RFQService._request(
+      api.post(`public/proposals/${encodeURIComponent(token)}/sign`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }),
+      'Error signing public proposal:'
+    )
+  }
+
+  // POST /public/proposals/{token}/decline - Decline proposal
+  static async declinePublicProposal(token, data = {}) {
+    return RFQService._request(
+      api.post(`public/proposals/${encodeURIComponent(token)}/decline`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }),
+      'Error declining public proposal:'
+    )
+  }
+
+  // POST /public/proposals/{token}/permission-tickets - Request signing permission
+  static async requestProposalSigningPermission(token, data = {}) {
+    return RFQService._request(
+      api.post(`public/proposals/${encodeURIComponent(token)}/permission-tickets`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }),
+      'Error requesting proposal signing permission:'
+    )
+  }
 }
 
 export default RFQService

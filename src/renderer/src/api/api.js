@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { getApiUrl } from './backendConfig'
+import { getAuthSessionItem } from '../utils/authSession'
 
 const instance = axios.create()
 
@@ -37,7 +38,7 @@ instance.interceptors.request.use((config) => {
   config.headers = config.headers ?? {}
 
   // Add token if available
-  const token = sessionStorage.getItem('token')
+  const token = getAuthSessionItem('token')
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }

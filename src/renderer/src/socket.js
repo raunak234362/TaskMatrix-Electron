@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client'
 import { getSocketUrl } from './api/backendConfig'
+import { getAuthSessionItem } from './utils/authSession'
 
 const socket = io(getSocketUrl(), {
   transports: ['websocket'],
@@ -8,7 +9,7 @@ const socket = io(getSocketUrl(), {
 
 // Connect socket with token
 export function connectSocket() {
-  const token = sessionStorage.getItem('token')
+  const token = getAuthSessionItem('token')
   if (!token) {
     console.warn('Token missing — socket not connected')
     return

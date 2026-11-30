@@ -16,24 +16,9 @@
  */
 
 import { useEffect, useRef } from 'react'
+import platform from '../platform'
 
-// ── Thin wrapper around window.electronAPI (timer slice) ───────────────────
-
-const ipc = (() => {
-  if (typeof window !== 'undefined' && window.electronAPI) {
-    return window.electronAPI
-  }
-  // Browser / no-electron stub — every method is a silent no-op
-  const noop = () => () => {}
-  return {
-    startTaskTimer:  () => {},
-    pauseTaskTimer:  () => {},
-    resumeTaskTimer: () => {},
-    stopTaskTimer:   () => {},
-    updateTaskTimer: () => {},
-    onWidgetAction:  noop,
-  }
-})()
+const ipc = platform.window
 
 /**
  * Build a minimal task-data snapshot from the full task object.

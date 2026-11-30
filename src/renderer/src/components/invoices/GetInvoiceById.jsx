@@ -8,6 +8,7 @@ import { useDispatch } from "react-redux";
 import { incrementModalCount, decrementModalCount } from "../../store/uiSlice";
 import UpdateInvoice from "./UpdateInvoice";
 import { numberToWords } from "../../utils/numberToWords";
+import platform from "../../platform";
 
 const getContacts = (response) => {
   if (Array.isArray(response)) return response;
@@ -118,7 +119,9 @@ const downloadInvoicePdfInBrowser = async (html, filename) => {
     }
 
     const safeFilename = filename.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
-    pdf.save(safeFilename.toLowerCase().endsWith(".pdf") ? safeFilename : `${safeFilename}.pdf`);
+    const finalName = safeFilename.toLowerCase().endsWith(".pdf") ? safeFilename : `${safeFilename}.pdf`;
+    const pdfBlob = pdf.output("blob");
+    await platform.files.save({ blob: pdfBlob, filename: finalName });
   } finally {
     frame.remove();
     URL.revokeObjectURL(htmlUrl);
@@ -465,9 +468,7 @@ const GetInvoiceById = ({
         "_"
       );
       const exportOptions = { html, filename };
-      const invokeExport = window.api?.exportInvoicePdf
-        ? (options) => window.api.exportInvoicePdf(options)
-        : null;
+      const invokeExport = platform.files.exportInvoicePdf;
       if (!invokeExport) {
         await downloadInvoicePdfInBrowser(html, exportOptions.filename);
         return;

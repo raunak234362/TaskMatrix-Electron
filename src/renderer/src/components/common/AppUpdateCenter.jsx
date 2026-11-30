@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, RefreshCw, X } from 'lucide-react'
+import platform from '../../platform'
 
 const SETTINGS_KEY = 'taskmatrix-update-settings'
 const DISMISSED_VERSION_KEY = 'taskmatrix-update-dismissed-version'
@@ -39,23 +40,23 @@ const AppUpdateCenter = () => {
   const downloadRequestedVersion = useRef(null)
 
   useEffect(() => {
-    if (!window.api?.onUpdateStatus) return undefined
+    if (!platform.isElectron || !platform.updater.isSupported) return undefined
 
-    const unsubscribe = window.api.onUpdateStatus(setStatus)
-    window.api
-      .getUpdateStatus()
+    const unsubscribe = platform.updater.onStatus(setStatus)
+    platform.updater
+      .getStatus()
       .then(setStatus)
       .catch((error) => console.error('Unable to read update status:', error))
 
     if (settings.autoCheck) {
-      window.api.checkForUpdates().catch((error) => {
+      platform.updater.checkForUpdates().catch((error) => {
         console.error('Unable to check for application updates:', error)
       })
     }
 
     const interval = settings.autoCheck
       ? window.setInterval(() => {
-          window.api.checkForUpdates().catch((error) => {
+          platform.updater.checkForUpdates().catch((error) => {
             console.error('Unable to check for application updates:', error)
           })
         }, CHECK_INTERVAL_MS)
@@ -85,7 +86,7 @@ const AppUpdateCenter = () => {
       downloadRequestedVersion.current !== status.availableVersion
     ) {
       downloadRequestedVersion.current = status.availableVersion
-      window.api.downloadUpdate().catch((error) => {
+      platform.updater.downloadUpdate().catch((error) => {
         console.error('Unable to download application update:', error)
       })
     }
@@ -116,7 +117,7 @@ const AppUpdateCenter = () => {
   const checkManually = async () => {
     setIsOpen(true)
     try {
-      setStatus(await window.api.checkForUpdates())
+      setStatus(await platform.updater.checkForUpdates())
     } catch (error) {
       console.error('Unable to check for application updates:', error)
     }
@@ -125,7 +126,7 @@ const AppUpdateCenter = () => {
   const download = async () => {
     downloadRequestedVersion.current = status.availableVersion
     try {
-      setStatus(await window.api.downloadUpdate())
+      setStatus(await platform.updater.downloadUpdate())
     } catch (error) {
       console.error('Unable to download application update:', error)
     }
@@ -133,11 +134,13 @@ const AppUpdateCenter = () => {
 
   const install = async () => {
     try {
-      await window.api.installUpdate()
+      await platform.updater.installUpdate()
     } catch (error) {
       console.error('Unable to install application update:', error)
     }
   }
+
+  if (!platform.isElectron) return null
 
   const statusLabel = {
     checking: 'Checking for updates…',

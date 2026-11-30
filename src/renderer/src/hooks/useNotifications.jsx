@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import socket from '../socket'
 import { useSelector } from 'react-redux'
 import { toast } from 'react-toastify'
+import platform from '../platform'
 
 const useNotifications = () => {
   const userInfo = useSelector((s) => s.userData?.userData ?? s.userInfo?.userDetail ?? {})
@@ -46,21 +47,16 @@ const useNotifications = () => {
           renotify: true
         }
 
-        // 1. Native OS Desktop Notification via Electron IPC
-        // This fires a real system notification that appears even when the app is minimized.
+        // 1. Native OS / Web Desktop Notification via platform adapter
         try {
-          if (window.api?.showNotification) {
-            window.api.showNotification({
-              title,
-              body: msg.content
-            }).then((result) => {
-              console.log('[useNotifications] Desktop notification result:', result)
-            }).catch((err) => {
-              console.error('[useNotifications] invoke error:', err)
-            })
-          } else {
-            console.warn('[useNotifications] Desktop notifications are unavailable.')
-          }
+          platform.notifications.show({
+            title,
+            body: msg.content
+          }).then((result) => {
+            console.log('[useNotifications] Desktop notification result:', result)
+          }).catch((err) => {
+            console.error('[useNotifications] notification error:', err)
+          })
         } catch (err) {
           console.error('[useNotifications] Failed to send desktop notification:', err)
         }

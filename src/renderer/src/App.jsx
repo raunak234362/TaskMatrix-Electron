@@ -13,14 +13,17 @@ import { setProjectData } from './store/projectSlice'
 import useNotifications from './hooks/useNotifications'
 import NotificationReceiver from './utils/NotificationReceiver'
 import GlobalModalManager from './components/common/GlobalModalManager'
+import WebFloatingTimer from './components/common/WebFloatingTimer'
 import { buildTimerPayload } from './hooks/useFloatingTimer'
 import SelfTaskService from './api/services/selftask.service'
+import platform from './platform'
+import { getAuthSessionItem, setAuthSessionItem } from './utils/authSession'
 
 const AppContent = () => {
   const dispatch = useDispatch()
   const userDetail = useSelector((state) => state.userData?.userData ?? state.userInfo?.userDetail)
   useNotifications()
-  const userType = sessionStorage.getItem('userRole')
+  const userType = getAuthSessionItem('userRole')
   // Connect socket when userDetail is available
   useEffect(() => {
     if (userDetail?.id) {
@@ -46,7 +49,7 @@ const AppContent = () => {
 
   // ── Restore floating timer widget on app load / refresh ───────────────────
   useEffect(() => {
-    if (!window.electronAPI) return  // running in browser — skip
+    if (!getAuthSessionItem('token')) return
     const restoreWidget = async () => {
       try {
         const response = await Service.GetNonCompletedTasks()
@@ -69,7 +72,7 @@ const AppContent = () => {
                 : []
           const activeSelfTask = selfTasks
             .find((task) => ['IN_PROGRESS', 'BREAK', 'ON_HOLD'].includes(String(task.status || '').toUpperCase()))
-          if (activeSelfTask) window.electronAPI.startTaskTimer(buildTimerPayload({ ...activeSelfTask, taskType: 'SELF_TASK' }))
+          if (activeSelfTask) platform.window.startTaskTimer(buildTimerPayload({ ...activeSelfTask, taskType: 'SELF_TASK' }))
           return
         }
 
@@ -77,7 +80,7 @@ const AppContent = () => {
         const fullRes = await Service.GetTaskById(activeTask.id.toString())
         const fullTask = fullRes?.data || fullRes || activeTask
         const payload = buildTimerPayload(fullTask)
-        if (payload) window.electronAPI.startTaskTimer(payload)
+        if (payload) platform.window.startTaskTimer(payload)
       } catch (err) {
         console.warn('Widget restore failed:', err)
       }
@@ -87,9 +90,7 @@ const AppContent = () => {
 
   // Keep widget controls working while the task detail modal is closed.
   useEffect(() => {
-    if (!window.electronAPI?.onWidgetAction) return
-
-    const unsubscribe = window.electronAPI.onWidgetAction(async ({ action, taskId, taskType } = {}) => {
+    const unsubscribe = platform.window.onWidgetAction(async ({ action, taskId, taskType } = {}) => {
       if (!['pause', 'resume', 'stop'].includes(action)) return
 
       try {
@@ -99,8 +100,13 @@ const AppContent = () => {
             window.dispatchEvent(new CustomEvent('taskmatrix:open-task', { detail: { taskId, taskType: 'SELF_TASK' } }))
             return
           }
-          if (action === 'resume') await SelfTaskService.resumeSelfTask(taskId)
-          else await SelfTaskService.pauseSelfTask(taskId)
+          if (action === 'resume') {
+            await SelfTaskService.resumeSelfTask(taskId)
+            platform.window.resumeTaskTimer()
+          } else {
+            await SelfTaskService.pauseSelfTask(taskId)
+            platform.window.pauseTaskTimer()
+          }
           window.dispatchEvent(new Event('task-updated'))
           return
         }
@@ -127,11 +133,13 @@ const AppContent = () => {
         const task = detailResponse?.data || detailResponse || activeTask
         if (action === 'resume') {
           await Service.TaskResume(String(task.id))
+          platform.window.resumeTaskTimer()
         } else {
           const activeSession = (task.workingHourTask || []).find((session) => !session.ended_at)
           const workId = activeSession?.id || activeSession?._id
           if (!workId) throw new Error('No active work session was found to pause.')
           await Service.TaskPause(String(task.id), { whId: workId })
+          platform.window.pauseTaskTimer()
         }
         window.dispatchEvent(new Event('task-updated'))
       } catch (error) {
@@ -147,8 +155,9 @@ const AppContent = () => {
 
   // Listen for system-lock events from the main process.
   useEffect(() => {
-    if (window.api?.onSystemLocked) {
-      const handleSystemLocked = async () => {
+    if (!platform.isElectron) return undefined
+
+    const handleSystemLocked = async () => {
         toast.info("System Lock Detected: Checking for active tasks...", { autoClose: 10000 })
         console.log("System lock detected")
         try {
@@ -214,8 +223,7 @@ const AppContent = () => {
         }
       }
 
-      return window.api.onSystemLocked(handleSystemLocked)
-    }
+    return platform.onSystemLocked(handleSystemLocked)
   }, [])
 
   // Fetch current user
@@ -225,13 +233,13 @@ const AppContent = () => {
       const fetchedUser = response?.data?.user || response?.user || response?.data
       if (!fetchedUser?.id) throw new Error('Invalid user')
 
-      sessionStorage.setItem('userId', fetchedUser.id)
-      sessionStorage.setItem('username', fetchedUser.username)
-      sessionStorage.setItem('firstName', fetchedUser.firstName)
-      sessionStorage.setItem('lastName', fetchedUser.lastName)
-      sessionStorage.setItem('userRole', fetchedUser.role)
+      setAuthSessionItem('userId', fetchedUser.id)
+      setAuthSessionItem('username', fetchedUser.username)
+      setAuthSessionItem('firstName', fetchedUser.firstName)
+      setAuthSessionItem('lastName', fetchedUser.lastName)
+      setAuthSessionItem('userRole', fetchedUser.role)
       if (fetchedUser.designation) {
-        sessionStorage.setItem('designation', fetchedUser.designation)
+        setAuthSessionItem('designation', fetchedUser.designation)
       }
 
       const fabId =
@@ -243,7 +251,7 @@ const AppContent = () => {
         fetchedUser?.fabricatorId
 
       if (fabId) {
-        sessionStorage.setItem('fabricatorID', fabId)
+        setAuthSessionItem('fabricatorID', fabId)
       }
 
       dispatch(setUserData(fetchedUser))
@@ -257,10 +265,8 @@ const AppContent = () => {
     // Fetch user once on mount
     fetchSignedinUser()
 
-    // Request notification permission
-    if ('Notification' in window) {
-      Notification.requestPermission()
-    }
+    // Request notification permission safely across Electron & Safari/Web
+    platform.notifications.requestPermission()
 
     const fetchAllEmployee = async () => {
       try {
@@ -269,16 +275,16 @@ const AppContent = () => {
         dispatch(showStaff(data))
 
         // Also sync designation for current user if missing
-        const currentUserId = sessionStorage.getItem('userId')
-        const currentUsername = sessionStorage.getItem('username')?.toUpperCase()
-        const currentDesig = sessionStorage.getItem('designation')
+        const currentUserId = getAuthSessionItem('userId')
+        const currentUsername = getAuthSessionItem('username')?.toUpperCase()
+        const currentDesig = getAuthSessionItem('designation')
         if (data.length > 0 && (!currentDesig || currentDesig === 'undefined' || currentDesig === 'null')) {
           const matched = data.find(emp =>
             (currentUserId && (String(emp.id) === String(currentUserId) || String(emp._id) === String(currentUserId))) ||
             (currentUsername && String(emp.username || '').toUpperCase() === currentUsername)
           )
           if (matched?.designation) {
-            sessionStorage.setItem('designation', matched.designation)
+            setAuthSessionItem('designation', matched.designation)
           }
         }
       } catch (err) {
@@ -391,6 +397,7 @@ const AppContent = () => {
       {/* Main Layout */}
       <Layout />
       <GlobalModalManager />
+      {!platform.isElectron && <WebFloatingTimer />}
 
       {/* IPC Trigger Button */}
       {/* <div className="fixed bottom-6 right-6 flex flex-col items-center z-50">

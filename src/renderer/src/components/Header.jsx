@@ -226,19 +226,22 @@ const Header = ({ isMinimized, toggleSidebar, isMobileOpen }) => {
   const unreadCount = safeNotifications.filter((n) => n.read === false).length
 
   return (
-    <header className="flex flex-row justify-between items-center w-full min-h-[72px] px-8 bg-transparent relative z-50">
+    <header className="flex flex-row justify-between items-center w-full min-h-[72px] px-4 md:px-8 bg-transparent relative z-50">
       {/* Left Area: Toggle & Page Title */}
-      <div className="flex items-center gap-6">
+      <div className="flex items-center gap-4 md:gap-6">
         <button
           onClick={toggleSidebar}
           onMouseEnter={() => {
-            if (window.innerWidth < 768) {
+            if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
+              return
+            }
+            if (window.innerWidth < 1024) {
               if (!isMobileOpen) toggleSidebar()
             } else {
               if (isMinimized) toggleSidebar()
             }
           }}
-          className="p-2.5 text-black bg-[#ebf5ea] hover:bg-[#dcecdb] rounded-xl transition-all shadow-sm border border-black"
+          className="touch-target flex items-center justify-center p-2.5 text-black bg-[#ebf5ea] hover:bg-[#dcecdb] rounded-xl transition-all shadow-sm border border-black"
         >
           {isMinimized ? (
             <Menu size={20} className="stroke-[2.5]" />

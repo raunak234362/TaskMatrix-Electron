@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import Service from '../../../api/Service'
 import { toast } from 'react-toastify'
+import platform from '../../../platform'
 import {
     FileText, Eye, Trash2, Loader2, AlertCircle,
     Files, RefreshCcw, FileSpreadsheet, File
@@ -37,13 +38,14 @@ const FileRow = ({ file, vendorId, onDeleted }) => {
     const { icon: Icon, color, bgColor } = FileIcon({ name: fileName })
 
     const handleView = async () => {
+        const preOpenedWindow = platform.files.preOpenWindow()
         try {
             setViewing(true)
             console.log('[VendorFiles] Viewing file:', vendorId, fileId)
             const blob = await Service.ViewFile(vendorId, fileId)
-            const url = URL.createObjectURL(blob)
-            window.open(url, '_blank')
+            await platform.files.open({ blob, preOpenedWindow, filename: fileName })
         } catch (err) {
+            if (preOpenedWindow && !preOpenedWindow.closed) preOpenedWindow.close()
             console.error('[VendorFiles] View error:', err)
             toast.error('Failed to open file')
         } finally {

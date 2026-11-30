@@ -6,14 +6,16 @@ import { navItems } from '../constants/navigation'
 import { useSelector, useDispatch } from 'react-redux'
 import { logout } from '../store/userSlice'
 import { clearDashboardData } from '../store/dashboardSlice'
+import platform from '../platform'
+import { clearAuthSession, getAuthSessionItem } from '../utils/authSession'
 import socket from '../socket'
 
 const Sidebar = ({ isMinimized, toggleSidebar, isMobile = false }) => {
   const dispatch = useDispatch()
   const userData = useSelector((state) => state?.userdata?.userDetail)
   const navigate = useNavigate()
-  const userRole = sessionStorage.getItem('userRole')?.toLowerCase() || ''
-  const designation = sessionStorage.getItem('designation')?.toLowerCase() || ''
+  const userRole = getAuthSessionItem('userRole')?.toLowerCase() || ''
+  const designation = getAuthSessionItem('designation')?.toLowerCase() || ''
 
   const canView = (roles) => roles.includes(userRole.toLowerCase())
 
@@ -24,12 +26,10 @@ const Sidebar = ({ isMinimized, toggleSidebar, isMobile = false }) => {
   const fetchLogout = () => {
     try {
       // Close the floating timer widget before clearing session
-      if (window.electronAPI?.stopTaskTimer) {
-        window.electronAPI.stopTaskTimer()
-      }
+      platform.window.stopTaskTimer()
       dispatch(clearDashboardData())
       dispatch(logout())
-      sessionStorage.clear()
+      clearAuthSession()
       if (socket.connected) {
         socket.disconnect()
         console.log('🔌 Socket disconnected on logout')

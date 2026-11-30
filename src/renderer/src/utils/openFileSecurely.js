@@ -1,5 +1,7 @@
 import Service from '../api/Service'
 import { toast } from 'react-toastify'
+import platform from '../platform'
+import { getAuthSessionItem } from './authSession'
 
 const getDownloadUrl = (table, parentId, fileId, versionId) => {
   const baseURL = import.meta.env.VITE_BASE_URL?.replace(/\/$/, '')
@@ -59,9 +61,11 @@ const getDownloadUrl = (table, parentId, fileId, versionId) => {
 
 export const openFileSecurely = async (type, id, fileId, versionId) => {
   const downloadUrl = getDownloadUrl(type, id, fileId, versionId)
+  const preOpenedWindow = platform.files.preOpenWindow()
   try {
-    const token = sessionStorage.getItem('token')
+    const token = getAuthSessionItem('token')
     if (!token) {
+      if (preOpenedWindow && !preOpenedWindow.closed) preOpenedWindow.close()
       toast.error('Authentication token missing')
       return { success: false, error: 'Authentication token missing' }
     }
@@ -84,10 +88,14 @@ export const openFileSecurely = async (type, id, fileId, versionId) => {
     }
 
     const blob = await response.blob()
-    const fileURL = window.URL.createObjectURL(blob)
-    window.open(fileURL, '_blank', 'noopener,noreferrer')
+    await platform.files.open({
+      blob,
+      preOpenedWindow,
+      filename: fileId || 'document'
+    })
     return { success: true }
   } catch (err) {
+    if (preOpenedWindow && !preOpenedWindow.closed) preOpenedWindow.close()
     console.error('File open failed:', err)
     return { success: false, error: err.message || 'Unable to open file' }
   }
@@ -96,7 +104,7 @@ export const openFileSecurely = async (type, id, fileId, versionId) => {
 export const downloadFileSecurely = async (type, id, fileId, originalName, versionId) => {
   const downloadUrl = getDownloadUrl(type, id, fileId, versionId)
   try {
-    const token = sessionStorage.getItem('token')
+    const token = getAuthSessionItem('token')
     if (!token) {
       toast.error('Authentication token missing')
       return { success: false, error: 'Authentication token missing' }
@@ -119,14 +127,7 @@ export const downloadFileSecurely = async (type, id, fileId, originalName, versi
     }
 
     const blob = await response.blob()
-    const url = window.URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = originalName || 'download'
-    document.body.appendChild(a)
-    a.click()
-    window.URL.revokeObjectURL(url)
-    document.body.removeChild(a)
+    await platform.files.save({ blob, filename: originalName || 'download' })
     toast.success('Download started')
     return { success: true }
   } catch (error) {

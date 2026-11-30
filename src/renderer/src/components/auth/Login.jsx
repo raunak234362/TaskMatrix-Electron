@@ -10,6 +10,8 @@ import Button from "../fields/Button";
 import { useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import { login, setUserData } from "../../store/userSlice";
+import platform from "../../platform";
+import { getAuthSessionItem, setAuthSessionItem } from "../../utils/authSession";
 
 const Login = () => {
   const { register, handleSubmit, setValue } = useForm();
@@ -17,9 +19,9 @@ const Login = () => {
   const dispatch = useDispatch();
 
   useEffect(() => {
-    const token = sessionStorage.getItem("token");
+    const token = getAuthSessionItem("token");
     if (token) {
-      const role = (sessionStorage.getItem("userRole") || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
+      const role = (getAuthSessionItem("userRole") || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
       if (role === "sales" || role === "sales_manager") {
         navigate("/dashboard/sales", { replace: true });
       } else if (role === "connection_designer_engineer") {
@@ -34,15 +36,13 @@ const Login = () => {
 
     const fetchOSUser = async () => {
       try {
-        if (window.api && window.api.getOSUser) {
-          const osUser = await window.api.getOSUser();
-          if (osUser) {
-            setValue("username", osUser, { 
-              shouldValidate: true,
-              shouldDirty: true,
-              shouldTouch: true
-            });
-          }
+        const osUser = await platform.getOSUser();
+        if (osUser) {
+          setValue("username", osUser, {
+            shouldValidate: true,
+            shouldDirty: true,
+            shouldTouch: true
+          });
         }
       } catch (error) {
         console.error("Failed to fetch OS user:", error);
@@ -81,24 +81,24 @@ const Login = () => {
       throw new Error("Invalid Credentials: Token not found in response");
     }
 
-    sessionStorage.setItem("token", token);
+    setAuthSessionItem("token", token);
     if (userDetail?.id) {
-      sessionStorage.setItem("userId", userDetail.id);
+      setAuthSessionItem("userId", userDetail.id);
     }
     if (userDetail?.username) {
-      sessionStorage.setItem("username", userDetail.username);
+      setAuthSessionItem("username", userDetail.username);
     }
     if (userDetail?.firstName) {
-      sessionStorage.setItem("firstName", userDetail.firstName);
+      setAuthSessionItem("firstName", userDetail.firstName);
     }
     if (userDetail?.lastName) {
-      sessionStorage.setItem("lastName", userDetail.lastName);
+      setAuthSessionItem("lastName", userDetail.lastName);
     }
     if (userDetail?.role) {
-      sessionStorage.setItem("userRole", userDetail.role);
+      setAuthSessionItem("userRole", userDetail.role);
     }
     if (userDetail?.designation) {
-      sessionStorage.setItem("designation", userDetail.designation);
+      setAuthSessionItem("designation", userDetail.designation);
     }
 
     dispatch(login(token));
@@ -218,7 +218,7 @@ const Login = () => {
                 <div>Task Matrix</div>
               </div>
                <span className="text-sm text-black font-semibold tracking-widest uppercase">
-                version: 1.4.7
+                version: 1.5.0
               </span>
               <p className="text-xs sm:text-sm text-black font-semibold uppercase mt-4 sm:mt-6">
                 {showOTP ? "Verify your identity" : "Please login to continue"}

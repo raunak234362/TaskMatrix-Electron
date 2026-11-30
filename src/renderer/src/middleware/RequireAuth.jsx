@@ -1,8 +1,8 @@
 import { Navigate, Outlet } from 'react-router-dom'
-// import { useSelector } from "react-redux";
+import { getAuthSessionItem } from '../utils/authSession'
 
 const RequireAuth = () => {
-  const token = sessionStorage.getItem('token')
+  const token = getAuthSessionItem('token')
   //   const userInfo = useSelector((state) => state.userData.userData);
   //   const navigate = useNavigate();
 
