@@ -62,7 +62,20 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
     try {
       setLoading(true)
       const response = await Service.GetTaskById(id.toString())
-      const loadedTask = response?.data || null
+      let loadedTask = response?.data || null
+      if (loadedTask && isReworkMode(loadedTask) && Array.isArray(loadedTask.workingHourTask)) {
+        loadedTask = {
+          ...loadedTask,
+          workingHourTask: loadedTask.workingHourTask.map((wh) => {
+            const isOpen =
+              wh?.ended_at === null ||
+              wh?.ended_at === undefined ||
+              String(wh.ended_at).toLowerCase() === 'null' ||
+              !wh.ended_at
+            return isOpen ? { ...wh, type: 'REWORK' } : wh
+          })
+        }
+      }
       setTask(loadedTask)
       if (String(sessionStorage.getItem('widgetPendingStopTaskId')) === String(loadedTask?.id)) {
         sessionStorage.removeItem('widgetPendingStopTaskId')
@@ -181,14 +194,45 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
     }
   }
 
+  const resolveLatestWorkId = (workingHourTask) => {
+    if (!Array.isArray(workingHourTask) || workingHourTask.length === 0) return null
+
+    const active = workingHourTask.find(
+      (wh) =>
+        wh?.ended_at === null ||
+        wh?.ended_at === undefined ||
+        String(wh.ended_at).toLowerCase() === 'null' ||
+        !wh.ended_at
+    )
+    if (active) {
+      const activeId = active.id || active._id
+      if (activeId) return String(activeId)
+    }
+
+    const getTimestamp = (wh) => {
+      const raw = wh?.updated_at || wh?.ended_at || wh?.started_at || wh?.created_at
+      const ms = raw ? Date.parse(raw) : NaN
+      return Number.isFinite(ms) ? ms : -1
+    }
+
+    let latest = workingHourTask[workingHourTask.length - 1]
+    let latestTs = getTimestamp(latest)
+
+    for (let i = 0; i < workingHourTask.length; i += 1) {
+      const candidate = workingHourTask[i]
+      const ts = getTimestamp(candidate)
+      if (ts > latestTs) {
+        latest = candidate
+        latestTs = ts
+      }
+    }
+
+    const latestId = latest?.id || latest?._id
+    return latestId ? String(latestId) : null
+  }
+
   const getActiveWorkID = () => {
-    console.log('FetchTaskByID getActiveWorkID: task?.workingHourTask is:', task?.workingHourTask)
-    const active = task?.workingHourTask?.find((wh) => {
-      return wh.ended_at === null || wh.ended_at === undefined || String(wh.ended_at).toLowerCase() === 'null' || !wh.ended_at
-    })
-    console.log('FetchTaskByID getActiveWorkID: Found active session:', active)
-    const id = active ? (active.id || active._id || null) : null
-    console.log('FetchTaskByID getActiveWorkID: Resolved ID:', id)
+    const id = resolveLatestWorkId(task?.workingHourTask)
     return id
   }
 
@@ -226,6 +270,37 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
     }).format(new Date(dateString))
   }
 
+  const isReworkMode = (targetTask) => {
+    const tId = targetTask?.id ?? id
+    return (
+      String(targetTask?.status || '').trim().toUpperCase() === 'REWORK' ||
+      String(targetTask?.taskType || '').trim().toUpperCase() === 'REWORK' ||
+      Boolean(targetTask?.isRework) ||
+      (tId != null && sessionStorage.getItem(`reworkTask_${tId}`) === 'true')
+    )
+  }
+
+  const getEffectiveStatus = (targetTask) => {
+    const rawStatus = String(targetTask?.status || '').trim().toUpperCase()
+    if (rawStatus !== 'REWORK') return rawStatus
+
+    const tId = targetTask?.id ?? id
+    const storedPhase = tId != null ? sessionStorage.getItem(`reworkPhase_${tId}`) : null
+    const hasOpenSession =
+      Array.isArray(targetTask?.workingHourTask) &&
+      targetTask.workingHourTask.some(
+        (wh) =>
+          wh?.ended_at === null ||
+          wh?.ended_at === undefined ||
+          String(wh.ended_at).toLowerCase() === 'null' ||
+          !wh.ended_at
+      )
+
+    if (hasOpenSession) return 'IN_PROGRESS'
+    if (storedPhase === 'IN_PROGRESS' || storedPhase === 'BREAK') return storedPhase
+    return 'REWORK'
+  }
+
   const handleAction = async (action) => {
     console.log('FetchTaskByID handleAction action:', action, 'task?.id:', task?.id, 'activeWorkID:', activeWorkID)
     if (!isAssignedUser) {
@@ -236,10 +311,20 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
     try {
       setProcessing(true)
       const taskId = task.id.toString()
+      const rework = isReworkMode(task)
       switch (action) {
         case 'start':
-          console.log('FetchTaskByID handleAction start taskId:', taskId)
-          await Service.TaskStart(taskId)
+          console.log('FetchTaskByID handleAction start taskId:', taskId, 'rework:', rework)
+          if (rework) {
+            await Service.ReworkStart(taskId, {
+              reworkStartTime: new Date().toISOString(),
+              type: 'REWORK'
+            })
+            sessionStorage.setItem(`reworkTask_${taskId}`, 'true')
+            sessionStorage.setItem(`reworkPhase_${taskId}`, 'IN_PROGRESS')
+          } else {
+            await Service.TaskStart(taskId)
+          }
           toast.success('Task started')
           // Fetch fresh task data then start the widget
           {
@@ -252,20 +337,20 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
           console.log('FetchTaskByID handleAction pause taskId:', taskId, 'activeWorkID:', activeWorkID)
           let whIdToUse = activeWorkID
           if (!whIdToUse) {
-            console.warn('FetchTaskByID handleAction pause: no active session found. Attempting self-healing resume...')
+            console.warn('FetchTaskByID handleAction pause: no work session found. Attempting self-healing resume...')
             await Service.TaskResume(taskId)
             const freshTaskRes = await Service.GetTaskById(taskId)
             const freshTask = freshTaskRes?.data || freshTaskRes
-            const freshActive = freshTask?.workingHourTask?.find((wh) => {
-              return wh.ended_at === null || wh.ended_at === undefined || String(wh.ended_at).toLowerCase() === 'null' || !wh.ended_at
-            })
-            whIdToUse = freshActive?.id || freshActive?._id
-            console.log('FetchTaskByID handleAction pause: Self-healing resolved new session ID:', whIdToUse)
+            whIdToUse = resolveLatestWorkId(freshTask?.workingHourTask)
+            console.log('FetchTaskByID handleAction pause: Self-healing resolved session ID:', whIdToUse)
             if (!whIdToUse) {
               return toast.error('Failed to auto-resume task session to pause it. Please try again.')
             }
           }
           await Service.TaskPause(taskId, { whId: whIdToUse })
+          if (rework) {
+            sessionStorage.setItem(`reworkPhase_${taskId}`, 'BREAK')
+          }
           toast.info('Task paused')
           timer.pauseTask()
           break
@@ -273,6 +358,9 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
         case 'resume':
           console.log('FetchTaskByID handleAction resume taskId:', taskId)
           await Service.TaskResume(taskId)
+          if (rework) {
+            sessionStorage.setItem(`reworkPhase_${taskId}`, 'IN_PROGRESS')
+          }
           toast.success('Task resumed')
           timer.resumeTask()
           break
@@ -280,20 +368,23 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
           console.log('FetchTaskByID handleAction end taskId:', taskId, 'activeWorkID:', activeWorkID)
           let whIdToUse = activeWorkID
           if (!whIdToUse) {
-            console.warn('FetchTaskByID handleAction end: no active session found. Attempting self-healing resume...')
+            console.warn('FetchTaskByID handleAction end: no work session found. Attempting self-healing resume...')
             await Service.TaskResume(taskId)
             const freshTaskRes = await Service.GetTaskById(taskId)
             const freshTask = freshTaskRes?.data || freshTaskRes
-            const freshActive = freshTask?.workingHourTask?.find((wh) => {
-              return wh.ended_at === null || wh.ended_at === undefined || String(wh.ended_at).toLowerCase() === 'null' || !wh.ended_at
-            })
-            whIdToUse = freshActive?.id || freshActive?._id
-            console.log('FetchTaskByID handleAction end: Self-healing resolved new session ID:', whIdToUse)
+            whIdToUse = resolveLatestWorkId(freshTask?.workingHourTask)
+            console.log('FetchTaskByID handleAction end: Self-healing resolved session ID:', whIdToUse)
             if (!whIdToUse) {
               return toast.error('Failed to auto-resume task session to end it. Please try again.')
             }
           }
-          await Service.TaskEnd(taskId, { whId: whIdToUse })
+          if (rework) {
+            await Service.ReworkEnd(taskId, { whId: whIdToUse })
+            sessionStorage.removeItem(`reworkTask_${taskId}`)
+            sessionStorage.removeItem(`reworkPhase_${taskId}`)
+          } else {
+            await Service.TaskEnd(taskId, { whId: whIdToUse })
+          }
           toast.success('Task completed')
           timer.stopTask()
           break
@@ -339,16 +430,13 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
     if (!taskId) return
 
     if (!whIdToUse) {
-      console.warn('FetchTaskByID handleEndTask: no active session found. Attempting self-healing resume...')
+      console.warn('FetchTaskByID handleEndTask: no work session found. Attempting self-healing resume...')
       try {
         await Service.TaskResume(taskId)
         const freshTaskRes = await Service.GetTaskById(taskId)
         const freshTask = freshTaskRes?.data || freshTaskRes
-        const freshActive = freshTask?.workingHourTask?.find((wh) => {
-          return wh.ended_at === null || wh.ended_at === undefined || String(wh.ended_at).toLowerCase() === 'null' || !wh.ended_at
-        })
-        whIdToUse = freshActive?.id || freshActive?._id
-        console.log('FetchTaskByID handleEndTask: Self-healing resolved new session ID:', whIdToUse)
+        whIdToUse = resolveLatestWorkId(freshTask?.workingHourTask)
+        console.log('FetchTaskByID handleEndTask: Self-healing resolved session ID:', whIdToUse)
       } catch (resumeErr) {
         console.error('FetchTaskByID handleEndTask: Self-healing resume failed:', resumeErr)
       }
@@ -391,7 +479,13 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
 
       // Step 3: End the task session
       console.log('FetchTaskByID handleEndTask: Ending task session with activeWorkID:', whIdToUse)
-      await Service.TaskEnd(taskId, { whId: whIdToUse })
+      if (isReworkMode(task)) {
+        await Service.ReworkEnd(taskId, { whId: whIdToUse })
+        sessionStorage.removeItem(`reworkTask_${taskId}`)
+        sessionStorage.removeItem(`reworkPhase_${taskId}`)
+      } else {
+        await Service.TaskEnd(taskId, { whId: whIdToUse })
+      }
 
       toast.success('Task completed successfully')
       setIsEndModalOpen(false)
@@ -440,6 +534,12 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
         bg: 'bg-yellow-100',
         text: 'text-yellow-700',
         border: 'border-yellow-300'
+      },
+      REWORK: {
+        label: 'Rework',
+        bg: 'bg-orange-100',
+        text: 'text-orange-700',
+        border: 'border-orange-300'
       }
     }
     return (
@@ -500,7 +600,8 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
     )
   }
 
-  const statusConfig = getStatusConfig(task.status)
+  const effectiveStatus = getEffectiveStatus(task)
+  const statusConfig = getStatusConfig(effectiveStatus)
   const priority = getPriorityLabel(task.priority)
 
   const allSessions = [...(task?.workingHourTask || [])].reverse()
@@ -694,7 +795,7 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
               {/* Actions */}
               {canControlTask && <div className="mt-8 pt-6">
                 <div className="flex flex-wrap items-center gap-4">
-                  {(task.status === 'ASSIGNED' || task.status === 'REWORK') && (
+                  {(effectiveStatus === 'ASSIGNED' || effectiveStatus === 'REWORK') && (
                     <ActionButton
                       icon={<Play />}
                       color="green"
@@ -704,7 +805,7 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
                       Start Task
                     </ActionButton>
                   )}
-                  {task.status === 'IN_PROGRESS' && (
+                  {effectiveStatus === 'IN_PROGRESS' && (
                     <>
                       <ActionButton
                         icon={<Pause />}
@@ -727,7 +828,7 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
                       </ActionButton>
                     </>
                   )}
-                  {task.status === 'BREAK' && (
+                  {effectiveStatus === 'BREAK' && (
                     <ActionButton
                       icon={<Play />}
                       color="green"

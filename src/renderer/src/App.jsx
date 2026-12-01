@@ -135,10 +135,21 @@ const AppContent = () => {
           await Service.TaskResume(String(task.id))
           platform.window.resumeTaskTimer()
         } else {
-          const activeSession = (task.workingHourTask || []).find((session) => !session.ended_at)
-          const workId = activeSession?.id || activeSession?._id
+          const sessions = Array.isArray(task.workingHourTask) ? task.workingHourTask : []
+          const activeSession = sessions.find(
+            (session) => !session?.ended_at || String(session.ended_at).toLowerCase() === 'null'
+          )
+          let latestSession = activeSession
+          if (!latestSession && sessions.length > 0) {
+            latestSession = [...sessions].sort((a, b) => {
+              const ta = Date.parse(a?.updated_at || a?.ended_at || a?.started_at || a?.created_at || '') || 0
+              const tb = Date.parse(b?.updated_at || b?.ended_at || b?.started_at || b?.created_at || '') || 0
+              return tb - ta
+            })[0]
+          }
+          const workId = latestSession?.id || latestSession?._id
           if (!workId) throw new Error('No active work session was found to pause.')
-          await Service.TaskPause(String(task.id), { whId: workId })
+          await Service.TaskPause(String(task.id), { whId: String(workId) })
           platform.window.pauseTaskTimer()
         }
         window.dispatchEvent(new Event('task-updated'))

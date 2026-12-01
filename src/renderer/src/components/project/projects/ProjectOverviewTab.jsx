@@ -1,4 +1,5 @@
 import React from 'react'
+import ProjectOverallProgressCard from './ProjectOverallProgressCard'
 import ProjectHoursStats from './ProjectHoursStats'
 import ProjectQuickCounts from './ProjectQuickCounts'
 import ProjectDetailsCard from './ProjectDetailsCard'
@@ -13,6 +14,7 @@ const ProjectOverviewTab = ({
   userRole,
   projectStats,
   rfiCount,
+  rfiData = [],
   submittalCount,
   submittalData,
   changeOrderCount,
@@ -30,6 +32,15 @@ const ProjectOverviewTab = ({
 }) => {
   return (
     <div className="space-y-6 animate-in slide-in-from-top-2 duration-500">
+      {/* Section 0: Overall Project Progress & RFI Response Status */}
+      <ProjectOverallProgressCard
+        milestones={milestones}
+        submittalData={submittalData}
+        rfiData={rfiData}
+        setActiveTab={setActiveTab}
+        onRfiUpdated={fetchProject}
+      />
+
       {/* Section 1: Hours Statistics */}
       <ProjectHoursStats projectStats={projectStats} userRole={userRole} />
 

@@ -211,6 +211,7 @@ const AddTask = () => {
     defaultValues: {
       priority: 2,
       Stage: "IFA",
+      taskType: "WORK",
       assignments: [{ employeeId: "", hours: "", minutes: "" }],
     },
   });
@@ -576,11 +577,13 @@ const AddTask = () => {
         const bundleId = selectedWbs?.projectBundleId || data.project_bundle_id;
         const wbsId = data.project_bundle_id;
 
+        const selectedTaskType = data.taskType || "WORK";
         const payload = {
           name: data.name,
           description: data.name,
-          status: data.status,
-          isRework: isRework,
+          taskType: selectedTaskType,
+          status: selectedTaskType === "REWORK" ? "REWORK" : "ASSIGNED",
+          isRework: isRework || selectedTaskType === "REWORK",
           priority: data.priority,
           due_date: data.due_date,
           duration: durationStr,
@@ -966,26 +969,27 @@ const AddTask = () => {
 
                     <div className="space-y-2">
                       <label className="text-sm font-semibold text-slate-700 flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-blue-500" /> Status *
+                        <Layers className="w-4 h-4 text-blue-500" /> Task Type *
                       </label>
                       <Controller
-                        name="status"
+                        name="taskType"
                         control={control}
+                        rules={{ required: "Task type is required" }}
                         render={({ field }) => (
                           <Select
-                            name="status"
+                            name="taskType"
                             options={[
-                              { label: "Assign", value: "ASSIGNED" },
-                              { label: "Rework", value: "REWORK" },
+                              { label: "Assign", value: "WORK" },
+                              { label: "Re-work", value: "REWORK" },
                             ]}
                             value={field.value}
                             onChange={(_, val) => {
                               field.onChange(val);
-                              // Reset WBS selection when stage changes
+                              // Reset WBS selection when task type changes
                               setValue("project_bundle_id", "");
                               setSelectedWbs(null);
                             }}
-                            placeholder="Select Status"
+                            placeholder="Select Task Type"
                           />
                         )}
                       />

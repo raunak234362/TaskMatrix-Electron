@@ -517,6 +517,7 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
                 userRole={userRole}
                 projectStats={projectStats}
                 rfiCount={rfiData.length}
+                rfiData={rfiData}
                 submittalCount={submittalData.length}
                 submittalData={submittalData}
                 changeOrderCount={changeOrderData.length}

@@ -209,6 +209,45 @@ class TaskService {
     }
   }
 
+  // Rework Task Start
+  static async ReworkStart(id, data = {}) {
+    try {
+      const payload = {
+        reworkStartTime: new Date().toISOString(),
+        type: 'REWORK',
+        ...data
+      }
+      const response = await api.post(
+        `task/reworkStart/${id}`,
+        payload,
+        {
+          headers: {
+            'Content-Type': 'application/json'
+          }
+        }
+      )
+      return response.data
+    } catch (error) {
+      console.error('cannot start rework Task', error)
+      throw error
+    }
+  }
+
+  // Rework Task End
+  static async ReworkEnd(id, data = {}) {
+    try {
+      const response = await api.post(`task/reworkEnd/${id}`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      })
+      return response.data
+    } catch (error) {
+      console.error('cannot end rework Task', error)
+      throw error
+    }
+  }
+
   // Task Comments
   static async AddTaskComment(data) {
     try {
