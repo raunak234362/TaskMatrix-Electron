@@ -54,7 +54,8 @@ const AllTasks = () => {
     status: 'All Status',
     assignedUser: 'All Users',
     wbsType: 'All Types',
-    manager: 'All Managers'
+    manager: 'All Managers',
+    taskType: 'All Types'
   })
 
   const [dateFilter, setDateFilter] = useState({
@@ -219,13 +220,15 @@ const AllTasks = () => {
     statusOptions,
     userOptions,
     wbsTypeOptions,
-    managerOptions
+    managerOptions,
+    taskTypeOptions
   } = useMemo(() => {
     const projects = new Set()
     const stages = new Set()
     const statuses = new Set()
     const users = new Set()
     const wbsTypes = new Set()
+    const taskTypes = new Set()
     const managers = new Set()
 
     tasks.forEach((task) => {
@@ -233,6 +236,7 @@ const AllTasks = () => {
       if (task.Stage) stages.add(task.Stage)
       if (task.status) statuses.add(task.status)
       if (task.wbsType) wbsTypes.add(task.wbsType)
+      if (task.taskType) taskTypes.add(task.taskType)
       const userName = task.user ? `${task.user.firstName} ${task.user.lastName}` : 'Unassigned'
       users.add(userName)
 
@@ -267,6 +271,10 @@ const AllTasks = () => {
       managerOptions: [
         { label: 'All Managers', value: 'All Managers' },
         ...Array.from(managers).map((m) => ({ label: m, value: m }))
+      ],
+      taskTypeOptions: [
+        { label: 'All Types', value: 'All Types' },
+        ...Array.from(taskTypes).map((t) => ({ label: t, value: t }))
       ]
     }
   }, [tasks])
@@ -277,11 +285,13 @@ const AllTasks = () => {
       const projectName = task.project?.name || 'Unassigned'
       const stage = task.Stage || 'Unknown'
       const status = task.status || 'Unknown'
+      const taskType = task.taskType || 'N/A'
 
       if (filters.projectName !== 'All Projects' && projectName !== filters.projectName)
         return false
       if (filters.stage !== 'All Stages' && stage !== filters.stage) return false
       if (filters.status !== 'All Status' && status !== filters.status) return false
+      if (filters.taskType !== 'All Types' && taskType !== filters.taskType) return false
 
       const userName = task.user ? `${task.user.firstName} ${task.user.lastName}` : 'Unassigned'
       if (filters.assignedUser !== 'All Users' && userName !== filters.assignedUser) return false
@@ -320,6 +330,7 @@ const AllTasks = () => {
       filters.assignedUser !== 'All Users' ||
       filters.wbsType !== 'All Types' ||
       filters.manager !== 'All Managers' ||
+      filters.taskType !== 'All Types' ||
       dateFilter.type !== 'all' ||
       searchQuery.trim() !== ''
     )
@@ -332,7 +343,8 @@ const AllTasks = () => {
       status: 'All Status',
       assignedUser: 'All Users',
       wbsType: 'All Types',
-      manager: 'All Managers'
+      manager: 'All Managers',
+      taskType: 'All Types'
     })
     setDateFilter({
       type: 'all',
@@ -395,7 +407,7 @@ const AllTasks = () => {
           return mObj ? `${mObj.firstName || ''} ${mObj.lastName || ''}`.trim() || 'Unnamed Manager' : 'No Manager'
         }))].join(', ')
         const statuses = [...new Set(groupTasks.map((t) => t.status || 'Unknown'))].join(', ')
-
+        
         let hasAllocated = false
         const totalAllocatedSeconds = groupTasks.reduce((acc, t) => {
           const allocatedStr = t.allocationLog?.allocatedHours || '—'
@@ -933,6 +945,20 @@ const AllTasks = () => {
               value={filters.wbsType}
               onChange={(_, val) => setFilters((prev) => ({ ...prev, wbsType: val }))}
               placeholder="Select Type"
+              className="font-semibold text-black bg-gray-50"
+            />
+          </div>
+
+          {/* Task Type Filter */}
+          <div className="flex flex-col gap-1 w-full sm:w-auto min-w-[200px]">
+            <label className="text-[10px] font-bold text-black uppercase tracking-wider">
+              Task Type
+            </label>
+            <Select
+              options={taskTypeOptions}
+              value={filters.taskType}
+              onChange={(_, val) => setFilters((prev) => ({ ...prev, taskType: val }))}
+              placeholder="Select Task Type"
               className="font-semibold text-black bg-gray-50"
             />
           </div>
