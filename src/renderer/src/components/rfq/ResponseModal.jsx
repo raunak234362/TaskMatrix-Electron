@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useSelector } from "react-redux";
 import { useForm, Controller } from "react-hook-form";
 import { toast } from "react-toastify";
 import MultipleFileUpload from "../fields/MultipleFileUpload";
@@ -23,8 +24,14 @@ import {
   ProposalPreviewModal,
 } from "./ProposalModals";
 import {
+  buildBillingCycleHtml,
   buildStandaloneProposalDocument,
+  estimateScopeBlockPx,
+  extractScopeBlocks,
+  formatCompactPct,
   generateProposalPdfFile,
+  renderScopeBlocksHtml,
+  resolveFabricatorBillingTerms,
 } from "./proposalPdfUtils";
 
 
@@ -46,6 +53,10 @@ const ResponseModal = ({
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [rfqDetails, setRfqDetails] = useState(null);
+  const [fabData, setFabData] = useState(null);
+  const reduxFabricators = useSelector(
+    (state) => state.fabricatorInfo?.fabricatorData || [],
+  );
   const [resolvedLogos, setResolvedLogos] = useState({
     main: mainLogo,
     tandS: tandSLogo,
@@ -85,11 +96,29 @@ const ResponseModal = ({
   }, []);
 
   useEffect(() => {
+    let active = true;
     const fetchRfqDetails = async () => {
       try {
         const res = await Service.GetRFQbyId(rfqId);
-        if (res?.data) {
+        if (res?.data && active) {
           setRfqDetails(res.data);
+          const rfqFabId =
+            res.data?.fabricatorId ||
+            res.data?.fabricator?.id ||
+            res.data?.fabricator?._id ||
+            res.data?.sender?.fabricatorId ||
+            res.data?.sender?.fabricator?.id ||
+            res.data?.sender?.fabricator?._id;
+          if (rfqFabId) {
+            try {
+              const fabRes = await Service.GetFabricatorByID(rfqFabId);
+              if (active && fabRes?.data) {
+                setFabData(fabRes.data);
+              }
+            } catch (fabErr) {
+              console.error("Error fetching fabricator data:", fabErr);
+            }
+          }
         }
       } catch (error) {
         console.error("Error fetching RFQ details in response modal:", error);
@@ -98,6 +127,9 @@ const ResponseModal = ({
     if (rfqId) {
       fetchRfqDetails();
     }
+    return () => {
+      active = false;
+    };
   }, [rfqId]);
 
   const [estimations, setEstimations] = useState([]);
@@ -121,6 +153,12 @@ const ResponseModal = ({
     { label: "Main Steel Design", price: "", weeks: "", selected: false },
     { label: "Misc Steel Design", price: "", weeks: "", selected: false },
   ]);
+  const [billingCycleMode, setBillingCycleMode] = useState("both");
+  const [billingCycleValues, setBillingCycleValues] = useState({
+    approvalPercentage: "",
+    fabricatPercentage: "",
+  });
+  const [hasCustomBillingCycle, setHasCustomBillingCycle] = useState(false);
 
   useEffect(() => {
     const fetchEstimations = async () => {
@@ -141,8 +179,91 @@ const ResponseModal = ({
     fetchEstimations();
   }, [rfqId]);
 
-  const generateProposalHtml = (est, items) => {
+  const getFabricatorCandidates = (est, overrideFab = fabData) => {
+    const fabId =
+      overrideFab?.id ||
+      overrideFab?._id ||
+      est?.fabricatorId ||
+      est?.fabricators?.id ||
+      est?.fabricators?._id ||
+      est?.fabricator?.id ||
+      est?.fabricator?._id ||
+      rfqDetails?.fabricatorId ||
+      rfqDetails?.fabricator?.id ||
+      rfqDetails?.sender?.fabricator?.id ||
+      rfqDetails?.sender?.fabricatorId;
+
+    const fabName =
+      overrideFab?.fabName ||
+      est?.fabricators?.fabName ||
+      est?.fabricator?.fabName ||
+      est?.fabricatorName ||
+      rfqDetails?.fabricator?.fabName ||
+      rfqDetails?.sender?.fabricator?.fabName ||
+      rfqDetails?.fabricatorName ||
+      "";
+
+    const matchedReduxFab = reduxFabricators.find((f) => {
+      const fId = f?.id ?? f?._id;
+      if (fabId && fId !== undefined && String(fId) === String(fabId)) return true;
+      if (fabName && f?.fabName && f.fabName.toLowerCase().trim() === fabName.toLowerCase().trim()) {
+        return true;
+      }
+      return false;
+    });
+
+    return [
+      overrideFab,
+      fabData,
+      matchedReduxFab,
+      est?.fabricators,
+      est?.fabricator,
+      rfqDetails?.fabricator,
+      rfqDetails?.sender?.fabricator,
+    ].filter(Boolean);
+  };
+
+  const resolveDefaultBillingConfig = (est, overrideFab = fabData) => {
+    const terms = resolveFabricatorBillingTerms(
+      getFabricatorCandidates(est, overrideFab),
+    );
+    return {
+      mode: terms.fabricatPercentage > 0 ? "both" : "approval",
+      approvalPercentage: terms.approvalPctText,
+      fabricatPercentage: terms.fabricatPctText,
+    };
+  };
+
+  const generateProposalHtml = (
+    est,
+    items,
+    overrideFab = fabData,
+    overrideBilling = null,
+  ) => {
     if (!est) return "";
+
+    const fabSources = getFabricatorCandidates(est, overrideFab);
+    const primaryFab = fabSources[0] || null;
+    const {
+      approvalPctText: defaultApprovalPctText,
+      fabricatPctText: defaultFabricatPctText,
+      coRateShortText,
+    } = resolveFabricatorBillingTerms(fabSources);
+
+    const activeBilling = overrideBilling || {
+      mode: billingCycleMode,
+      approvalPercentage: billingCycleValues.approvalPercentage,
+      fabricatPercentage: billingCycleValues.fabricatPercentage,
+    };
+    const billingMode = activeBilling.mode === "approval" ? "approval" : "both";
+    const resolvedApprovalPctText = formatCompactPct(
+      activeBilling.approvalPercentage,
+      defaultApprovalPctText,
+    );
+    const resolvedFabricatPctText = formatCompactPct(
+      activeBilling.fabricatPercentage,
+      defaultFabricatPctText,
+    );
 
     const now = new Date();
     const formattedFullDate = now.toLocaleDateString("en-US", {
@@ -163,11 +284,16 @@ const ResponseModal = ({
       est.estimationNumber || rfqDetails?.projectNumber || "EST";
     const proposalId = `WBT/${estimationNum}/${now.getFullYear()}/VER 1.0`;
 
-    const currency = est.fabricators?.currencyType || "USD";
+    const currency =
+      est.fabricators?.currencyType ||
+      primaryFab?.currencyType ||
+      rfqDetails?.fabricator?.currencyType ||
+      "USD";
     const currencySymbol = currency === "INR" ? "₹" : "$";
 
     const fabricatorName =
       est.fabricators?.fabName ||
+      primaryFab?.fabName ||
       est.fabricatorName ||
       rfqDetails?.fabricator?.fabName ||
       rfqDetails?.sender?.fabricator?.fabName ||
@@ -177,12 +303,15 @@ const ResponseModal = ({
     const branch =
       est.fabricators?.branches?.find((b) => b.isHeadquarters) ||
       est.fabricators?.branches?.[0] ||
+      primaryFab?.branches?.find((b) => b.isHeadquarters) ||
+      primaryFab?.branches?.[0] ||
       rfqDetails?.fabricator?.branches?.find((b) => b.isHeadquarters) ||
       rfqDetails?.fabricator?.branches?.[0] ||
       null;
 
     const firstPoc =
       est.fabricators?.pointOfContact?.[0] ||
+      primaryFab?.pointOfContact?.[0] ||
       rfqDetails?.fabricator?.pointOfContact?.[0] ||
       null;
 
@@ -219,7 +348,7 @@ const ResponseModal = ({
 
     // Page 1 Header (Formal Letterhead)
     const page1HeaderHtml = `
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #e5e7eb; padding-bottom: 10px; margin-bottom: 14px; width: 100%; box-sizing: border-box;">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e7eb; padding-bottom: 10px; margin-bottom: 14px; width: 100%; box-sizing: border-box;">
         <div style="display: flex; gap: 26px; font-size: 11px; line-height: 1.45; color: #6b7280; padding-top: 4px;">
           <div>
             <div>1209 Orange Street</div>
@@ -231,9 +360,7 @@ const ResponseModal = ({
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
-          <img src="${resolvedLogos.main}" alt="Whiteboard Technologies" style="height: 54px; width: auto; object-fit: contain;" />
-          <img src="${resolvedLogos.tandS}" alt="T&amp;S" style="height: 42px; width: auto; object-fit: contain;" />
-          <img src="${resolvedLogos.aisc}" alt="AISC" style="height: 46px; width: auto; object-fit: contain;" />
+          <img src="${resolvedLogos.main}" alt="Whiteboard Technologies" style="height: 84px; width: auto; object-fit: contain;" />
         </div>
       </div>
     `;
@@ -246,104 +373,24 @@ const ResponseModal = ({
       </div>
     `;
 
-    // Extract discrete items from mixed legacy array / JSON / rich text HTML
-    const extractScopeItems = (data) => {
-      if (!data) return [];
-      if (Array.isArray(data)) {
-        return data.map((i) => String(i || "").trim()).filter(Boolean);
-      }
-      if (typeof data !== "string") return [];
-      const trimmed = data.trim();
-      if (!trimmed) return [];
-
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (Array.isArray(parsed)) {
-          return parsed.map((i) => String(i || "").trim()).filter(Boolean);
-        }
-      } catch {
-        // Parse as HTML or plain newline-delimited lines
-      }
-
-      const cleaned = trimmed
-        .replace(/<span[^>]*>/gi, "")
-        .replace(/<\/span>/gi, "");
-
-      const liMatches = [...cleaned.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
-      if (liMatches.length > 0) {
-        const out = [];
-        liMatches.forEach((m) => {
-          const inner = m[1].replace(/<br\s*\/?>/gi, "\n").trim();
-          const lines = inner
-            .split(/\r?\n/)
-            .map((s) => s.trim())
-            .filter(Boolean);
-          if (lines.length > 1) out.push(...lines);
-          else if (inner) out.push(inner);
-        });
-        return out.filter(Boolean);
-      }
-
-      const pMatches = [...cleaned.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)];
-      if (pMatches.length > 0) {
-        const out = [];
-        pMatches.forEach((m) => {
-          const inner = m[1].replace(/<br\s*\/?>/gi, "\n").trim();
-          const lines = inner
-            .split(/\r?\n/)
-            .map((s) => s.trim())
-            .filter(Boolean);
-          out.push(...lines);
-        });
-        return out.filter(Boolean);
-      }
-
-      return cleaned
-        .replace(/<br\s*\/?>/gi, "\n")
-        .replace(/<[^>]+>/g, " ")
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-    };
-
-    const renderScopeListHtml = (listItems) => {
-      if (!listItems || listItems.length === 0) {
-        return '<p style="margin: 2px 0 0 0; font-size: 12px; line-height: 1.45; color: #4b5563; text-transform: none;">None specified.</p>';
-      }
-      return `<ul style="list-style-type: disc; margin: 2px 0 0 0; padding-left: 18px; font-size: 12px; line-height: 1.45; color: #374151; text-transform: none;">${listItems
-        .map(
-          (item) =>
-            `<li style="margin-bottom: 3px; word-wrap: break-word; overflow-wrap: break-word; text-transform: none;">${item}</li>`,
-        )
-        .join("")}</ul>`;
-    };
-
-    const estimateItemLines = (htmlItem) => {
-      const plain = String(htmlItem || "")
-        .replace(/<[^>]+>/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      return Math.max(1, Math.ceil(plain.length / 36)) + 0.35;
-    };
-
-    const takeScopeChunk = (list, startIndex, maxLines) => {
+    const takeScopeChunk = (list, startIndex, maxPx) => {
       if (startIndex >= list.length) return { chunk: [], nextIndex: startIndex };
       const chunk = [];
-      let used = 0;
+      let usedPx = 0;
       let idx = startIndex;
       while (idx < list.length) {
-        const w = estimateItemLines(list[idx]);
-        if (chunk.length > 0 && used + w > maxLines) break;
+        const itemPx = estimateScopeBlockPx(list[idx]);
+        if (chunk.length > 0 && usedPx + itemPx > maxPx) break;
         chunk.push(list[idx]);
-        used += w;
+        usedPx += itemPx;
         idx += 1;
-        if (used >= maxLines) break;
+        if (usedPx >= maxPx) break;
       }
       return { chunk, nextIndex: idx };
     };
 
-    const inclusionItems = extractScopeItems(est.inclusions);
-    const exclusionItems = extractScopeItems(est.exclusions);
+    const inclusionItems = extractScopeBlocks(est.inclusions);
+    const exclusionItems = extractScopeBlocks(est.exclusions);
 
     const selectedItems = items.filter((item) => item.selected);
     const tableRows = selectedItems
@@ -361,27 +408,24 @@ const ResponseModal = ({
     const sectionHeadingStyle =
       "font-size: 13px; font-weight: 700; text-transform: uppercase; color: #111827; margin: 12px 0 5px 0; letter-spacing: 0.25px;";
 
-    const page2ClauseStyle =
-      "font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; margin-bottom: 7px; text-transform: none;";
-    const page3ClauseStyle =
-      "font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; margin-bottom: 7px; text-transform: none;";
-
-    const renderSubClause = (marker, title, body, indentPx = 18, markerWidth = 16) => `
-      <div style="display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; padding-left: ${indentPx}px; font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
-        <span style="min-width: ${markerWidth}px; flex-shrink: 0; font-weight: 600; text-transform: none;">${marker}</span>
-        <div style="flex: 1; text-transform: none;">${title ? `<strong style="color: #111827;">${title}</strong> ` : ""}${body}</div>
-      </div>
-    `;
+    const termItemStyle =
+      "font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; margin-bottom: 5px; text-transform: none;";
 
     const renderPage = ({ pageNumber, totalPages, headerHtml, bodyHtml, breakBefore = false }) => `
       <div
         class="proposal-page"
-        style="width: 210mm; min-height: 297mm; height: auto; background: #ffffff; padding: 16mm 20mm 22mm 20mm; box-shadow: 0 2px 12px rgba(0,0,0,0.12); font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #1f2937; box-sizing: border-box; overflow: visible; position: relative; text-transform: none; letter-spacing: normal; ${breakBefore ? "page-break-before: always; break-before: page;" : ""}"
+        style="width: 210mm; min-height: 297mm; height: auto; background: #ffffff; padding: 16mm 20mm 24mm 20mm; box-shadow: 0 2px 12px rgba(0,0,0,0.12); font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #1f2937; box-sizing: border-box; overflow: visible; position: relative; text-transform: none; letter-spacing: normal; ${breakBefore ? "page-break-before: always; break-before: page;" : ""}"
       >
         ${headerHtml}
         <div style="text-transform: none;">${bodyHtml}</div>
-        <div style="position: absolute; bottom: 10mm; left: 0; right: 0; text-align: center; font-size: 11px; color: #374151; text-transform: none;">
-          Page ${pageNumber} of ${totalPages}
+        <div style="position: absolute; bottom: 8mm; left: 20mm; right: 20mm; display: flex; align-items: flex-end; justify-content: center; text-transform: none;">
+          <div style="font-size: 11px; color: #374151; line-height: 1.2; text-align: center; text-transform: none;">
+            Page ${pageNumber} of ${totalPages}
+          </div>
+          <div style="position: absolute; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px;">
+            <img src="${resolvedLogos.tandS}" alt="T&amp;S" style="height: 32px; width: auto; object-fit: contain;" />
+            <img src="${resolvedLogos.aisc}" alt="AISC" style="height: 36px; width: auto; object-fit: contain;" />
+          </div>
         </div>
       </div>
     `;
@@ -405,12 +449,27 @@ const ResponseModal = ({
         </tbody>
       </table>
 
-      <p style="margin: 0 0 6px 0; font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
-        <strong>Billing Cycle:</strong> <strong>80%</strong> upon submission of shop drawings for approval and <strong>20%</strong> upon submission of shop drawings for fabrication. Extra work outside the original scope shall be billed at <strong>$50/hour</strong>.
-      </p>
       <p style="margin: 0; font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
         If you have any questions regarding this proposal, please contact Rajeshwari at <a href="mailto:raj@whiteboardtec.com" style="color: #6bbd45; text-decoration: underline; text-transform: none;">raj@whiteboardtec.com</a> or <strong>612-605-5833</strong>. We look forward to working with <strong>${fabricatorName}</strong> on this project.
       </p>
+    `;
+
+    const standardDeliverablesHtml = `
+      <!-- OUR STANDARD DELIVERABLES -->
+      <div class="proposal-upper" style="${sectionHeadingStyle} margin-top: 8px;">OUR STANDARD DELIVERABLES</div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
+        <ul style="list-style-type: disc; margin: 2px 0 0 0; padding-left: 18px; font-size: 12px; line-height: 1.45; color: #374151; text-transform: none;">
+          <li style="margin-bottom: 2px; text-transform: none;">Erection drawings</li>
+          <li style="margin-bottom: 2px; text-transform: none;">Shop drawings.</li>
+          <li style="margin-bottom: 2px; text-transform: none;">Embed plan</li>
+          <li style="margin-bottom: 2px; text-transform: none;">ABMs for columns, beam</li>
+        </ul>
+        <ul style="list-style-type: disc; margin: 2px 0 0 0; padding-left: 18px; font-size: 12px; line-height: 1.45; color: #374151; text-transform: none;">
+          <li style="margin-bottom: 2px; text-transform: none;">DSTV, KSS files</li>
+          <li style="margin-bottom: 2px; text-transform: none;">Bolt lists</li>
+          <li style="margin-bottom: 2px; text-transform: none;">ISO View of the job model</li>
+        </ul>
+      </div>
     `;
 
     const page1IntroHtml = `
@@ -439,132 +498,213 @@ const ResponseModal = ({
         </p>
       </div>
 
-      <!-- DESCRIPTION OF PROJECT -->
-      <div class="proposal-upper" style="${sectionHeadingStyle}">DESCRIPTION OF PROJECT</div>
-      <p style="margin: 0 0 8px 0; font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
-        Whiteboard Technologies LLC ("WBT") will perform structural steel detailing activities for the <strong>${projectName}</strong> project in accordance with applicable AISC and NISD industry standards, based on the contract drawings and specifications provided by <strong>${fabricatorName}</strong>.
-      </p>
-
-      <!-- SCOPE OF SERVICES -->
-      <div class="proposal-upper" style="${sectionHeadingStyle}">SCOPE OF SERVICES</div>
-      <p style="margin: 0 0 8px 0; font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
-        Standard deliverables delivered electronically via FTP include: Erection Drawings, Shop Drawings, Embed Plans, ABMs (columns &amp; beams), DSTV/KSS CNC files, Bolt Lists, and an ISO View of the 3D job model.
-      </p>
+      ${compensationScheduleHtml}
     `;
 
-    // Dynamically lay out Page 1 (+ Scope continuation pages if N inclusions/exclusions exceed Page 1)
-    const totalIncLines = inclusionItems.reduce((sum, item) => sum + estimateItemLines(item), 0);
-    const totalExcLines = exclusionItems.reduce((sum, item) => sum + estimateItemLines(item), 0);
-    const maxScopeLinesWithComp = Math.max(7, Math.floor((315 - selectedItems.length * 30) / 21));
+    // Dynamically lay out Page 1 (Compensation & Schedule above Scope of Work, followed by Our Standard Deliverables below Scope of Work)
+    const totalIncPx = inclusionItems.reduce((sum, item) => sum + estimateScopeBlockPx(item), 0);
+    const totalExcPx = exclusionItems.reduce((sum, item) => sum + estimateScopeBlockPx(item), 0);
+    const compRowCount = Math.max(1, selectedItems.length);
+    const deliverablesBlockPx = 115;
+    const page1AvailScopeOnlyPx = Math.max(0, 496 - compRowCount * 30);
+    const page1AvailScopeWithDeliverablesPx = Math.max(0, page1AvailScopeOnlyPx - deliverablesBlockPx);
 
     const frontPages = [];
 
-    if (totalIncLines <= maxScopeLinesWithComp && totalExcLines <= maxScopeLinesWithComp) {
-      // Standard case: everything fits cleanly on Page 1 (preserving 4-page layout)
+    if (
+      totalIncPx <= page1AvailScopeWithDeliverablesPx &&
+      totalExcPx <= page1AvailScopeWithDeliverablesPx
+    ) {
+      // Standard case: Compensation & Schedule, Scope of Work, and Standard Deliverables all fit cleanly on Page 1
       frontPages.push({
         headerHtml: page1HeaderHtml,
         breakBefore: false,
         bodyHtml: `
           ${page1IntroHtml}
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; align-items: start;">
+          <!-- SCOPE OF WORK -->
+          <div class="proposal-upper" style="${sectionHeadingStyle}">SCOPE OF WORK</div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
             <div style="min-width: 0;">
               <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Inclusions:</div>
-              ${renderScopeListHtml(inclusionItems)}
+              ${renderScopeBlocksHtml(inclusionItems)}
             </div>
             <div style="min-width: 0;">
               <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Exclusions:</div>
-              ${renderScopeListHtml(exclusionItems)}
+              ${renderScopeBlocksHtml(exclusionItems)}
             </div>
           </div>
-          ${compensationScheduleHtml}
+          ${standardDeliverablesHtml}
         `,
       });
     } else {
-      // Long Inclusions/Exclusions case: split across Page 1 and clean continuation sheet(s)
-      const page1ScopeMaxLines = 22;
-      const firstInc = takeScopeChunk(inclusionItems, 0, page1ScopeMaxLines);
-      const firstExc = takeScopeChunk(exclusionItems, 0, page1ScopeMaxLines);
+      // Overflow case: place Scope of Work below Compensation on Page 1, continue if needed, then place Standard Deliverables below Scope of Work
+      let incIdx = 0;
+      let excIdx = 0;
+      let startedScopeOnPage1 = page1AvailScopeOnlyPx >= 84;
 
-      let incIdx = firstInc.nextIndex;
-      let excIdx = firstExc.nextIndex;
+      if (startedScopeOnPage1) {
+        const firstInc = takeScopeChunk(inclusionItems, 0, page1AvailScopeOnlyPx);
+        const firstExc = takeScopeChunk(exclusionItems, 0, page1AvailScopeOnlyPx);
+        incIdx = firstInc.nextIndex;
+        excIdx = firstExc.nextIndex;
 
-      frontPages.push({
-        headerHtml: page1HeaderHtml,
-        breakBefore: false,
-        bodyHtml: `
-          ${page1IntroHtml}
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; align-items: start;">
-            <div style="min-width: 0;">
-              <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Inclusions:</div>
-              ${renderScopeListHtml(firstInc.chunk)}
+        frontPages.push({
+          headerHtml: page1HeaderHtml,
+          breakBefore: false,
+          bodyHtml: `
+            ${page1IntroHtml}
+            <!-- SCOPE OF WORK -->
+            <div class="proposal-upper" style="${sectionHeadingStyle}">SCOPE OF WORK</div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
+              <div style="min-width: 0;">
+                <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Inclusions:</div>
+                ${renderScopeBlocksHtml(firstInc.chunk)}
+              </div>
+              <div style="min-width: 0;">
+                <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Exclusions:</div>
+                ${renderScopeBlocksHtml(firstExc.chunk)}
+              </div>
             </div>
-            <div style="min-width: 0;">
-              <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Exclusions:</div>
-              ${renderScopeListHtml(firstExc.chunk)}
-            </div>
-          </div>
-        `,
-      });
+          `,
+        });
+      } else {
+        frontPages.push({
+          headerHtml: page1HeaderHtml,
+          breakBefore: false,
+          bodyHtml: page1IntroHtml,
+        });
+      }
 
-      let placedComp = false;
-      const contPageMaxLines = 36;
+      let placedDeliverables = false;
+      const contPageMaxScopePx = 860;
 
       while (incIdx < inclusionItems.length || excIdx < exclusionItems.length) {
-        const nextInc = takeScopeChunk(inclusionItems, incIdx, contPageMaxLines);
-        const nextExc = takeScopeChunk(exclusionItems, excIdx, contPageMaxLines);
-        const usedLines = Math.max(
-          nextInc.chunk.reduce((s, item) => s + estimateItemLines(item), 0),
-          nextExc.chunk.reduce((s, item) => s + estimateItemLines(item), 0),
+        const nextInc = takeScopeChunk(inclusionItems, incIdx, contPageMaxScopePx);
+        const nextExc = takeScopeChunk(exclusionItems, excIdx, contPageMaxScopePx);
+        const usedPx = Math.max(
+          nextInc.chunk.reduce((s, item) => s + estimateScopeBlockPx(item), 0),
+          nextExc.chunk.reduce((s, item) => s + estimateScopeBlockPx(item), 0),
         );
 
         incIdx = nextInc.nextIndex;
         excIdx = nextExc.nextIndex;
 
+        const incHeading = startedScopeOnPage1 ? "Inclusions (cont.):" : "Inclusions:";
+        const excHeading = startedScopeOnPage1 ? "Exclusions (cont.):" : "Exclusions:";
+        const sectionTitle = startedScopeOnPage1
+          ? "SCOPE OF WORK (CONTINUED)"
+          : "SCOPE OF WORK";
+        startedScopeOnPage1 = true;
+
         const isLastScopePage =
           incIdx >= inclusionItems.length && excIdx >= exclusionItems.length;
-        const canFitComp =
-          isLastScopePage && usedLines <= Math.max(6, Math.floor((620 - selectedItems.length * 30) / 21));
-
-        if (canFitComp) placedComp = true;
+        const canFitDeliverables =
+          isLastScopePage && usedPx <= contPageMaxScopePx - deliverablesBlockPx - 20;
+        if (canFitDeliverables) placedDeliverables = true;
 
         frontPages.push({
           headerHtml: runningHeaderHtml,
           breakBefore: true,
           bodyHtml: `
-            <div class="proposal-upper" style="${sectionHeadingStyle} margin-top: 0;">SCOPE OF SERVICES (CONTINUED)</div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 10px; align-items: start;">
+            <div class="proposal-upper" style="${sectionHeadingStyle} margin-top: 0;">${sectionTitle}</div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; align-items: start;">
               <div style="min-width: 0;">
-                ${nextInc.chunk.length > 0 ? `<div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Inclusions (cont.):</div>${renderScopeListHtml(nextInc.chunk)}` : ""}
+                ${nextInc.chunk.length > 0 ? `<div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">${incHeading}</div>${renderScopeBlocksHtml(nextInc.chunk)}` : ""}
               </div>
               <div style="min-width: 0;">
-                ${nextExc.chunk.length > 0 ? `<div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Exclusions (cont.):</div>${renderScopeListHtml(nextExc.chunk)}` : ""}
+                ${nextExc.chunk.length > 0 ? `<div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">${excHeading}</div>${renderScopeBlocksHtml(nextExc.chunk)}` : ""}
               </div>
             </div>
-            ${canFitComp ? compensationScheduleHtml : ""}
+            ${canFitDeliverables ? standardDeliverablesHtml : ""}
           `,
         });
       }
 
-      if (!placedComp) {
+      if (!placedDeliverables) {
         frontPages.push({
           headerHtml: runningHeaderHtml,
           breakBefore: true,
-          bodyHtml: compensationScheduleHtml,
+          bodyHtml: standardDeliverablesHtml,
         });
       }
     }
 
-    const page2Body = `
+    const termsPageBody = `
+      <!-- OUR PROPOSAL TERMS AND CONDITIONS -->
+      <div class="proposal-upper" style="font-size: 14px; color: #6bbd45; font-weight: 700; text-transform: uppercase; margin: 0 0 8px 0;">
+        OUR PROPOSAL TERMS AND CONDITIONS
+      </div>
+      <ul style="margin: 0 0 10px 0; padding-left: 18px; list-style-type: disc; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+        <li style="${termItemStyle}">
+          <strong>ORIGINAL SUBCONTRACT BID DOCUMENTS:</strong> The full and complete extent of the original subcontract bid documents is given at the time of bidding.
+        </li>
+        <li style="${termItemStyle}">
+          <strong>ORIGINAL SUBCONTRACT SCOPE:</strong> The full and complete extent of the original subcontract work scope is given above in this proposal.
+        </li>
+        <li style="${termItemStyle}">
+          <strong>BILLING CYCLE:</strong> ${buildBillingCycleHtml({
+            mode: billingMode,
+            approvalPctText: resolvedApprovalPctText,
+            fabricatPctText: resolvedFabricatPctText,
+            currencySymbol,
+            coRateShortText,
+          })}
+        </li>
+        <li style="${termItemStyle}">
+          <strong>CANCELLATION OR DELAY:</strong> If the project is canceled or delayed, the steel detailing firm will be paid for all material and labor expenditures plus a reasonable profit on all work that has been authorized by the Buyer and is complete as of the stoppage.
+        </li>
+        <li style="${termItemStyle}">
+          <strong>TERMS OF PAYMENT:</strong> Payment to the Steel Detailing firm is the express obligation of the Buyer and is not dependent upon "the condition precedent" of the Buyer receiving funds from other sources. The detailer is to be paid per the following:
+          <ul style="margin: 4px 0 0 0; padding-left: 18px; list-style-type: circle; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+            <li style="margin-bottom: 2px; text-align: justify; text-transform: none;">
+              Invoices will be submitted when the drawings are submitted for approval. Payment is to be made, within 30 days after the Buyer's receipt of such invoice. Final payment shall be due within 30 days after substantial completion of the work by the detailing firm, less the value of any uncompleted work. An amount past due by these terms and conditions will be subject to a 14% per month service charge.
+            </li>
+          </ul>
+        </li>
+        <li style="${termItemStyle}">
+          <strong>EXTRA WORK:</strong> Extra Work is to be considered which is defined in the NISD Industry Standard, Chapter 3. Charges for Extra Work shall be paid in the same manner and time frame as the original agreement.
+        </li>
+        <li style="${termItemStyle}">
+          <strong>BACKCHARGES:</strong> In the event of detailing errors and omissions, confirmed by the detailing firm, the detailing firm agrees to pay charges limited to 6% of the steel detailing price on this job. The buyer agrees to hold the detailing firm and its officers harmless of any litigation, the cost of direct labor, taxes, insurance and material costs and transportation needed to correct the deficiency. The detailing firm liability for damage to the buyer for any cause whatsoever and regardless of the form of action shall not exceed 6% of the amount paid by the buyer.
+        </li>
+      </ul>
+
+      <!-- SCHEDULE & DELIVERY -->
+      <div style="font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; margin-bottom: 6px; text-transform: none;">
+        <strong class="proposal-upper" style="color: #111827;">SCHEDULE &amp; DELIVERY:</strong> Upon receipt of signed Purchase Order Whiteboard Technologies will perform detailing activities and deliver drawings as per the schedule above. The delivery schedule can be adjusted to suit customer needs.
+      </div>
+      <ul style="margin: 0 0 8px 0; padding-left: 18px; list-style-type: square; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+        <li style="${termItemStyle}">
+          The delivery schedule is contingent on
+          <ul style="margin: 4px 0 4px 0; padding-left: 18px; list-style-type: disc; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+            <li style="margin-bottom: 3px; text-align: justify; text-transform: none;">
+              Complete and correct design documents, drawings and specifications
+            </li>
+            <li style="margin-bottom: 2px; text-align: justify; text-transform: none;">
+              Timely receipt of RFI answers. We require the RFI's to be addressed and answered within 48 hours to maintain the schedule. Any delay in the RFI response will affect the delivery schedule.
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <ul style="margin: 0 0 8px 0; padding-left: 36px; list-style-type: circle; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+        <li style="${termItemStyle}">
+          The delivery schedule may change if changes or revisions by customer are made during the project.
+        </li>
+      </ul>
+      <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; text-transform: none;">
+        We look forward to working with <strong>${fabricatorName}</strong> and supporting your efforts on this job. We are confident that we can meet the challenges ahead and stand ready to partner with you in delivering an effective detailing solution.
+      </p>
+
       <!-- Signature Block -->
-      <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-bottom: 12px; text-transform: none;">
-        <div style="margin-bottom: 24px;">Sincerely,</div>
+      <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-top: 12px; margin-bottom: 10px; padding-top: 10px; border-top: 1px solid #e5e7eb; text-transform: none;">
+        <div style="margin-bottom: 18px;">Sincerely,</div>
         <div style="font-weight: 700; color: #111827;">Rajeshwari Vishal Khandappanavar</div>
         <div>President, Whiteboard Technologies LLC</div>
       </div>
 
       <!-- Acceptance Section -->
-      <div style="margin-bottom: 12px; text-transform: none;">
-        <div style="font-size: 16px; color: #6bbd45; font-weight: 500; margin-bottom: 10px;">Acceptance</div>
+      <div style="margin-bottom: 6px; text-transform: none;">
+        <div style="font-size: 16px; color: #6bbd45; font-weight: 500; margin-bottom: 8px;">Acceptance</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-start; font-size: 12px; color: #1f2937;">
           <div style="width: 58%;">
             <div style="display: flex; align-items: flex-end; gap: 6px;">
@@ -583,156 +723,14 @@ const ResponseModal = ({
           </div>
         </div>
         <div style="font-size: 11px; line-height: 1.4; font-style: italic; color: #374151; margin-top: 6px;">
-          By signing above, the Client and Whiteboard Technologies LLC ("WBT") acknowledge that they have read, understood, and agree to the Contract Provisions below as part of the Agreement.
+          By signing above, the Client and Whiteboard Technologies LLC ("WBT") acknowledge that they have read, understood, and agree to the Proposal Terms and Conditions set forth above as part of the Agreement.
         </div>
       </div>
-
-      <!-- CONTRACT PROVISIONS (Clauses 1-9) -->
-      <div class="proposal-upper" style="font-size: 14.5px; color: #6bbd45; font-weight: 600; text-transform: uppercase; margin: 10px 0 6px 0;">
-        CONTRACT PROVISIONS
-      </div>
-      <ol start="1" style="margin: 0; padding-left: 18px; list-style-type: decimal; font-size: 12px; line-height: 1.45; color: #1f2937; text-transform: none;">
-        <li style="${page2ClauseStyle}">
-          <strong>Contract Provisions (Entire Agreement):</strong> The following Contract Provisions, together with the accompanying Proposal, constitute the complete and integrated agreement ("Agreement") between the parties. This Agreement may only be amended, supplemented, or waived by a written instrument signed by both parties referencing the modification. In the event of any inconsistency between these Contract Provisions and any other document (including any purchase order, requisition, or notice to proceed), these Contract Provisions shall control.
-        </li>
-        <li style="${page2ClauseStyle}">
-          <strong>Original Subcontract Bid Documents &amp; Scope:</strong> The full and complete extent of the original subcontract bid documents is provided at the time of bidding, and the complete original subcontract work scope is defined in this Proposal. All Purchase Orders and payments shall be remitted to Whiteboard Technologies LLC, 1209 Orange Street, Wilmington, DE 19801.
-        </li>
-        <li style="${page2ClauseStyle}">
-          <strong>Schedule &amp; Timely RFI Responses:</strong> Upon receipt of a signed Purchase Order or executed Agreement, WBT will perform detailing activities and deliver drawings per the schedule set forth herein. The delivery schedule is contingent upon complete design documents and timely answers to Requests for Information (RFIs). Client shall address and answer all RFIs within <strong>48 hours</strong> to maintain schedule; delays in RFI responses will extend delivery dates proportionally.
-        </li>
-        <li style="${page2ClauseStyle}">
-          <strong>Extra Work &amp; Change Orders:</strong> Extra Work is work considered as such under the NISD Industry Standard, Chapter 3, including design revisions, addenda, and out-of-scope changes. Extra Work shall be billed at a rate of <strong>$50.00/hour</strong> (or a mutually agreed lump sum) and shall be paid in the same manner and time frame as the original Agreement.
-        </li>
-        <li style="${page2ClauseStyle}">
-          <strong>Cancellation or Delay:</strong> If the project is canceled or delayed through no fault of WBT, WBT will be paid for all material and labor expenditures incurred plus a reasonable profit on all work authorized by the Client and complete as of the stoppage or delay.
-        </li>
-        <li style="${page2ClauseStyle}">
-          <strong>Standard of Care:</strong> WBT shall perform its services under this Agreement with the degree of care and skill ordinarily exercised by reasonably prudent structural steel detailing professionals performing similar work under similar circumstances in accordance with AISC and NISD standards. All services are provided without any other warranty, express or implied.
-        </li>
-        <li style="${page2ClauseStyle}">
-          <strong>Approval &amp; Fabrication Verification:</strong> Approval shop drawings shall be reviewed and returned by the Client and Engineer of Record prior to release for fabrication. Prior to fabrication, the Client remains responsible for verifying critical field dimensions, project criteria, and conformance with approved drawings.
-        </li>
-        <li style="${page2ClauseStyle}">
-          <strong>Backcharges:</strong> In the event of detailing errors or omissions confirmed in writing by WBT, WBT agrees to pay valid backcharges strictly capped at <strong>6% of the total steel detailing price</strong> on this job. The Client agrees to hold WBT and its officers harmless from any litigation, excess labor, taxes, insurance, material costs, or transportation exceeding this cap.
-        </li>
-        <li style="${page2ClauseStyle}">
-          <strong>Suspension or Termination of Services:</strong> Either party may terminate this Agreement for cause upon at least <strong>seven (7) calendar days' written notice</strong> specifying a material failure to perform, unauthorized assignment, or suspension exceeding ninety (90) days. Upon termination or suspension, the Client shall pay WBT for all services performed and expenses incurred up to the effective termination date.
-        </li>
-      </ol>
-    `;
-
-    const page3Body = `
-      <ol start="10" style="margin: 0; padding-left: 18px; list-style-type: decimal; font-size: 12px; line-height: 1.45; color: #1f2937; text-transform: none;">
-        <li style="${page3ClauseStyle}">
-          <strong>Changes or Delays:</strong> The parties acknowledge that the initially agreed-upon scope of services and associated fee are based on conditions known at contracting and may require adjustment as the project progresses. If the project scope or WBT's services change due to unforeseen circumstances or Client request, the parties shall negotiate in good faith an equitable modification to fee and schedule. Schedules and fees are likewise subject to equitable adjustment for delays beyond WBT's reasonable control, including delayed Client approvals or RFIs, acts of God, labor disputes, epidemics, utility failures, or regulatory actions.
-        </li>
-        <li style="${page3ClauseStyle}">
-          <strong>Limitation of Liability:</strong> To the fullest extent permitted by law, the total aggregate liability of WBT and its officers, directors, employees, agents, and subconsultants to the Client (and anyone claiming by, through, or under the Client) for any and all injuries, claims, losses, backcharges, or damages arising out of or relating to this Agreement or services provided by WBT, regardless of legal theory, <strong>shall not exceed 6% of the total detailing fee</strong> paid under this Agreement. The Client and WBT agree that this limitation is a reasonable allocation of risk and forms an essential part of WBT's fee.
-        </li>
-        <li style="${page3ClauseStyle}">
-          <strong>Indemnification:</strong> WBT agrees to indemnify and hold harmless the Client, including the Client's officers and employees, from and against third-party claims for property damage or bodily injury solely to the extent caused by the <strong>gross negligence</strong> or willful misconduct of WBT in performing its services, subject to Section 11. Conversely, the Client shall defend, indemnify, and hold harmless WBT and its officers, employees, affiliates, and subcontractors from and against any claims, damages, losses, or liabilities asserted by any third party resulting from the negligence, improper fabrication or erection, intentional misconduct, or breach of this Agreement by the Client or Client's agents.
-        </li>
-        <li style="${page3ClauseStyle}">
-          <strong>Conflicts of Interest:</strong> WBT will make reasonable efforts to identify potential conflicts of interest prior to commencing services. The Client acknowledges that WBT may perform detailing services for other fabricators or industry participants, and that such relationships do not constitute an actionable conflict of interest provided WBT safeguards Client's project files and confidential information.
-        </li>
-        <li style="${page3ClauseStyle}">
-          <strong>Payment Terms:</strong> Payment to WBT is the express obligation of the Client and is not dependent upon "the condition precedent" of Client receiving funds from other sources. Invoices are issued per progress billing (80% approval / 20% fabrication) and are due <strong>Net 30 days</strong> from the invoice date. Any amount past due will accrue a late service charge of <strong>1.5% per month</strong> (18% per annum). If the Client disputes any portion of an invoice, the Client must notify WBT in writing within <strong>15 days</strong> of the invoice date stating the basis of dispute and pay all undisputed amounts when due. If payment is not received within 30 days, WBT may, upon <strong>three (3) days' written notice</strong>, suspend services and withhold deliverables until all past-due invoices are paid, and Client agrees to reimburse WBT for reasonable attorneys' fees and collection costs.
-        </li>
-        <li style="${page3ClauseStyle}">
-          <strong>Reimbursable Expenses:</strong> Electronic FTP delivery of all standard deliverables is included in the base fee. Any physical plotting, specialized reproductions, courier deliveries, permit fees, or Client-requested travel approved in advance shall be reimbursed by Client at <strong>cost plus ten percent (10%)</strong>, itemized on the applicable invoice.
-        </li>
-        <li style="font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; margin-bottom: 5px; text-transform: none;">
-          <strong>Miscellaneous Provisions:</strong>
-        </li>
-      </ol>
-      ${renderSubClause(
-        "a.",
-        "Governing Law and Venue:",
-        "This Agreement shall be governed by and interpreted in accordance with the laws of the <strong>State of Delaware</strong>, without regard to conflict-of-law principles. Any legal action or proceeding arising out of or relating to this Agreement or the services provided shall be brought exclusively in the state or federal courts located in Delaware, and each party consents to personal jurisdiction and venue in those courts.",
-        20,
-        18,
-      )}
-    `;
-
-    const page4Body = `
-      ${renderSubClause(
-        "b.",
-        "Severability (Invalid Terms):",
-        "If any provision of this Agreement is found to be illegal, invalid, or unenforceable by a court of competent jurisdiction, that provision shall be deemed modified to the minimum extent necessary to make it enforceable (if possible) or, if necessary, struck from the Agreement. The invalidity of such provision shall not affect the validity or enforceability of the remaining provisions of this Agreement, which shall remain in full force and effect.",
-        16,
-        14,
-      )}
-      ${renderSubClause(
-        "c.",
-        "Dispute Resolution and Mediation:",
-        "In the event of any dispute arising out of or relating to this Agreement or the services provided, the parties agree to first negotiate in good faith through representatives with decision-making authority. If the parties are unable to resolve the dispute through direct negotiations within <strong>fifteen (15) business days</strong>, they shall endeavor to resolve the dispute through <strong>non-binding mediation</strong> with a mutually acceptable mediator before pursuing any other legal remedy. Each party shall bear its own mediation costs and share mediator fees equally.",
-        16,
-        14,
-      )}
-      ${renderSubClause(
-        "I.",
-        "<em>Survival and Exceptions:</em>",
-        "The obligation to mediate disputes shall survive the completion or termination of this Agreement. However, no party shall be required to mediate any claim or dispute where the amount in controversy is less than Ten Thousand Dollars (USD $10,000), or an action to collect unpaid fees. Additionally, where a statute of limitations is about to expire or injunctive relief is necessary, a party may file suit to preserve its legal rights while making a good-faith effort to mediate promptly.",
-        38,
-        24,
-      )}
-      ${renderSubClause(
-        "II.",
-        "<em>Limitations Period:</em>",
-        "To the fullest extent permitted by law, <strong>any claim or cause of action by the Client against WBT arising out of this Agreement or the services provided must be commenced within six (6) months</strong> after the cause of action has accrued, or it shall be forever barred. This contractual limitation period expressly supersedes any longer period otherwise provided under statute or law.",
-        38,
-        24,
-      )}
-      ${renderSubClause(
-        "III.",
-        "<em>Claims Under the Agreement:</em>",
-        "All actions or claims by the Client against WBT shall be pursued <strong>solely under the terms of this Agreement.</strong> The Client agrees that any liability or dispute regarding WBT's services must be determined by the terms and conditions of this Agreement, and any claim or proceeding brought against WBT in respect of services rendered shall be deemed merged into and subject to the limitations and conditions of this Agreement.",
-        38,
-        24,
-      )}
-      ${renderSubClause(
-        "d.",
-        "Reliance on Information Provided:",
-        "WBT shall be entitled to rely, without independent verification, on the accuracy and completeness of all structural drawings, specifications, design loads, reports, and materials provided by the Client or Client's engineers, contractors, or agents. WBT shall not be liable for any errors or inaccuracies in its deliverables resulting from inaccurate, incomplete, or late information provided by Client or third parties.",
-        16,
-        14,
-      )}
-      ${renderSubClause(
-        "e.",
-        "Certifications:",
-        "The Client shall not request, and WBT shall not be required to sign, any document that would result in WBT certifying, guaranteeing, or warranting the existence of conditions or outcomes that WBT cannot ascertain or directly control, including shop fabrication quality or field erection tolerances beyond WBT's detailing scope.",
-        16,
-        14,
-      )}
-      ${renderSubClause(
-        "f.",
-        "Assignment and Third-Party Rights:",
-        "Neither party may assign or transfer its interests or obligations under this Agreement to any other person or entity without the prior written consent of the other party, which shall not be unreasonably withheld. This Agreement is intended solely for the benefit of the signatory parties and their permitted successors and assigns. <strong>No third-party beneficiaries</strong> are intended, and WBT's services are performed exclusively for Client.",
-        16,
-        14,
-      )}
-      ${renderSubClause(
-        "g.",
-        "Waiver of Consequential Damages:",
-        "The Client and WBT mutually agree to waive any claim against each other for <strong>incidental, indirect, or consequential damages</strong> arising out of or relating to this Agreement or the project, including loss of use, loss of profits, loss of business, shop downtime, crane or erection delay charges, or loss of reputation, regardless of the legal theory asserted.",
-        16,
-        14,
-      )}
-      ${renderSubClause(
-        "h.",
-        "Non-Solicitation of Employees:",
-        "During this Agreement and for <strong>twelve (12) months</strong> after it is completed or terminated, neither party shall, directly or indirectly, solicit for employment or hire any employee of the other party who performed services in connection with this Agreement without prior written consent (excluding general public advertisements). If either party breaches this provision, it shall pay the other party liquidated damages equal to thirty percent (30%) of the individual's annual base salary at departure, and Section 16.g shall not apply thereto.",
-        16,
-        14,
-      )}
     `;
 
     const allPages = [
       ...frontPages,
-      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: page2Body },
-      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: page3Body },
-      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: page4Body },
+      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: termsPageBody },
     ];
 
     const totalPages = allPages.length;
@@ -771,12 +769,45 @@ const ResponseModal = ({
     return `<p>Please find attached our formal proposal for <strong>${projectName}</strong> (Proposal ID: <strong>${proposalId}</strong>). Let us know if you have any questions.</p>`;
   };
 
+  useEffect(() => {
+    if (!selectedEstimation) return;
+    const activeBilling = hasCustomBillingCycle
+      ? {
+          mode: billingCycleMode,
+          approvalPercentage: billingCycleValues.approvalPercentage,
+          fabricatPercentage: billingCycleValues.fabricatPercentage,
+        }
+      : resolveDefaultBillingConfig(selectedEstimation, fabData);
+
+    if (!hasCustomBillingCycle) {
+      setBillingCycleMode(activeBilling.mode);
+      setBillingCycleValues({
+        approvalPercentage: activeBilling.approvalPercentage,
+        fabricatPercentage: activeBilling.fabricatPercentage,
+      });
+    }
+
+    if (!hasCustomProposalEdits) {
+      setProposalHtml(
+        generateProposalHtml(
+          selectedEstimation,
+          pricingItems,
+          fabData,
+          activeBilling,
+        ),
+      );
+    }
+  }, [fabData, rfqDetails, resolvedLogos]);
+
   const handleEstimationChange = async (estId) => {
     setSelectedEstimationId(estId);
     if (!estId) {
       setSelectedEstimation(null);
       setProposalHtml("");
       setHasCustomProposalEdits(false);
+      setBillingCycleMode("both");
+      setBillingCycleValues({ approvalPercentage: "", fabricatPercentage: "" });
+      setHasCustomBillingCycle(false);
       if (getValues("description") === lastAutoCoverRef.current) {
         setValue("description", "");
         lastAutoCoverRef.current = "";
@@ -789,8 +820,41 @@ const ResponseModal = ({
       const est = res?.data;
       if (!est) return;
 
+      let activeFab = fabData;
+      const estFabId =
+        est?.fabricatorId ||
+        est?.fabricators?.id ||
+        est?.fabricators?._id ||
+        est?.fabricator?.id ||
+        est?.fabricator?._id;
+      const currentFabId = activeFab?.id || activeFab?._id;
+      if (estFabId && (!currentFabId || String(currentFabId) !== String(estFabId))) {
+        try {
+          const fabRes = await Service.GetFabricatorByID(estFabId);
+          if (fabRes?.data) {
+            activeFab = fabRes.data;
+            setFabData(fabRes.data);
+          }
+        } catch (fabErr) {
+          console.error("Error fetching estimation fabricator data:", fabErr);
+        }
+      }
+
+      const initialBilling = resolveDefaultBillingConfig(est, activeFab);
+      setBillingCycleMode(initialBilling.mode);
+      setBillingCycleValues({
+        approvalPercentage: initialBilling.approvalPercentage,
+        fabricatPercentage: initialBilling.fabricatPercentage,
+      });
+      setHasCustomBillingCycle(false);
+
       setSelectedEstimation(est);
-      const nextProposalHtml = generateProposalHtml(est, pricingItems);
+      const nextProposalHtml = generateProposalHtml(
+        est,
+        pricingItems,
+        activeFab,
+        initialBilling,
+      );
       setProposalHtml(nextProposalHtml);
       setHasCustomProposalEdits(false);
 
@@ -806,6 +870,38 @@ const ResponseModal = ({
     }
   };
 
+  const regenerateProposalWithBilling = (nextBilling, nextItems = pricingItems) => {
+    if (!selectedEstimation) return;
+    const nextProposalHtml = generateProposalHtml(
+      selectedEstimation,
+      nextItems,
+      fabData,
+      nextBilling,
+    );
+    setProposalHtml(nextProposalHtml);
+    setHasCustomProposalEdits(false);
+  };
+
+  const handleBillingCycleModeChange = (nextMode) => {
+    setBillingCycleMode(nextMode);
+    setHasCustomBillingCycle(true);
+    regenerateProposalWithBilling({
+      mode: nextMode,
+      approvalPercentage: billingCycleValues.approvalPercentage,
+      fabricatPercentage: billingCycleValues.fabricatPercentage,
+    });
+  };
+
+  const handleBillingCycleValueChange = (field, value) => {
+    const updatedValues = { ...billingCycleValues, [field]: value };
+    setBillingCycleValues(updatedValues);
+    setHasCustomBillingCycle(true);
+    regenerateProposalWithBilling({
+      mode: billingCycleMode,
+      ...updatedValues,
+    });
+  };
+
   const handlePricingItemChange = (
     index,
     field,
@@ -815,14 +911,14 @@ const ResponseModal = ({
     updatedItems[index] = { ...updatedItems[index], [field]: value };
     setPricingItems(updatedItems);
 
-    if (selectedEstimation) {
-      const nextProposalHtml = generateProposalHtml(
-        selectedEstimation,
-        updatedItems,
-      );
-      setProposalHtml(nextProposalHtml);
-      setHasCustomProposalEdits(false);
-    }
+    regenerateProposalWithBilling(
+      {
+        mode: billingCycleMode,
+        approvalPercentage: billingCycleValues.approvalPercentage,
+        fabricatPercentage: billingCycleValues.fabricatPercentage,
+      },
+      updatedItems,
+    );
   };
 
   const handlePrint = () => {
@@ -937,6 +1033,9 @@ const ResponseModal = ({
       setSelectedEstimation(null);
       setProposalHtml("");
       setHasCustomProposalEdits(false);
+      setBillingCycleMode("both");
+      setBillingCycleValues({ approvalPercentage: "", fabricatPercentage: "" });
+      setHasCustomBillingCycle(false);
       lastAutoCoverRef.current = "";
       success = true;
     } catch (err) {
@@ -957,6 +1056,30 @@ const ResponseModal = ({
 
   const activeProposalId = getProposalId(selectedEstimation);
   const attachedProposalFile = files.find((f) => f?.isGeneratedProposal);
+  const activeFabSources = selectedEstimation
+    ? getFabricatorCandidates(selectedEstimation, fabData)
+    : [];
+  const activeBillingTerms = resolveFabricatorBillingTerms(activeFabSources);
+  const activeCurrencySymbol =
+    (selectedEstimation?.fabricators?.currencyType ||
+      activeFabSources[0]?.currencyType ||
+      rfqDetails?.fabricator?.currencyType ||
+      "USD") === "INR"
+      ? "₹"
+      : "$";
+  const previewBillingHtml = buildBillingCycleHtml({
+    mode: billingCycleMode,
+    approvalPctText: formatCompactPct(
+      billingCycleValues.approvalPercentage,
+      activeBillingTerms.approvalPctText,
+    ),
+    fabricatPctText: formatCompactPct(
+      billingCycleValues.fabricatPercentage,
+      activeBillingTerms.fabricatPctText,
+    ),
+    currencySymbol: activeCurrencySymbol,
+    coRateShortText: activeBillingTerms.coRateShortText,
+  });
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[10002] p-4">
@@ -1120,6 +1243,114 @@ const ResponseModal = ({
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* Billing Cycle Selection */}
+              {selectedEstimationId && (
+                <div className="bg-white p-6 rounded-xl border border-black space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 pb-2">
+                    <h3 className="text-sm text-black uppercase">
+                      Billing Cycle
+                    </h3>
+                    <span className="text-[11px] font-medium text-black/60">
+                      Extra work rate: {activeCurrencySymbol}
+                      {activeBillingTerms.coRateShortText}/hour
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <label
+                      className={`flex items-center gap-3 p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                        billingCycleMode === "approval"
+                          ? "border-[#6bbd45] bg-green-50/70"
+                          : "border-black/20 hover:border-black/50 bg-white"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="billingCycleMode"
+                        value="approval"
+                        checked={billingCycleMode === "approval"}
+                        onChange={() => handleBillingCycleModeChange("approval")}
+                        className="w-4 h-4 accent-[#6bbd45] cursor-pointer"
+                      />
+                      <span className="text-sm font-medium text-black uppercase">
+                        Approval %
+                      </span>
+                    </label>
+
+                    <label
+                      className={`flex items-center gap-3 p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                        billingCycleMode === "both"
+                          ? "border-[#6bbd45] bg-green-50/70"
+                          : "border-black/20 hover:border-black/50 bg-white"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="billingCycleMode"
+                        value="both"
+                        checked={billingCycleMode === "both"}
+                        onChange={() => handleBillingCycleModeChange("both")}
+                        className="w-4 h-4 accent-[#6bbd45] cursor-pointer"
+                      />
+                      <span className="text-sm font-medium text-black uppercase">
+                        Approval % &amp; Fabrication %
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <label className="block text-[10px] text-black uppercase opacity-60">
+                        Approval (%)
+                      </label>
+                      <Input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={billingCycleValues.approvalPercentage}
+                        onChange={(e) =>
+                          handleBillingCycleValueChange(
+                            "approvalPercentage",
+                            e.target.value,
+                          )
+                        }
+                        placeholder={activeBillingTerms.approvalPctText}
+                        className="h-12 border-black"
+                      />
+                    </div>
+
+                    {billingCycleMode === "both" && (
+                      <div className="space-y-2 animate-in fade-in slide-in-from-left-4 duration-300">
+                        <label className="block text-[10px] text-black uppercase opacity-60">
+                          Fabrication (%)
+                        </label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={billingCycleValues.fabricatPercentage}
+                          onChange={(e) =>
+                            handleBillingCycleValueChange(
+                              "fabricatPercentage",
+                              e.target.value,
+                            )
+                          }
+                          placeholder={activeBillingTerms.fabricatPctText}
+                          className="h-12 border-black"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className="text-xs text-black/80 bg-gray-50 border border-black/15 rounded-lg px-4 py-3 leading-relaxed"
+                    dangerouslySetInnerHTML={{
+                      __html: `<strong>BILLING CYCLE:</strong> ${previewBillingHtml}`,
+                    }}
+                  />
                 </div>
               )}
             </section>

@@ -19,6 +19,281 @@ export const buildProposalPdfFilename = (estimationNumber, projectName) => {
   return `Proposal_${estWithPrefix}_${projPart}.pdf`;
 };
 
+const toFiniteNumber = (val) => {
+  if (val === null || val === undefined || val === "") return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : null;
+};
+
+/**
+ * Resolve billing cycle percentages (approvalPercentage / fabricatPercentage)
+ * and extra-work hourly rate (COPerHourPrice) from candidate fabricator objects.
+ */
+export const resolveFabricatorBillingTerms = (sources = []) => {
+  const validSources = Array.isArray(sources) ? sources.filter(Boolean) : [];
+
+  let approvalPct = 80;
+  let fabricatPct = 20;
+
+  for (const src of validSources) {
+    const rawApp = toFiniteNumber(src?.approvalPercentage);
+    const rawFab = toFiniteNumber(src?.fabricatPercentage);
+    if ((rawApp !== null && rawApp > 0) || (rawFab !== null && rawFab > 0)) {
+      if (rawApp !== null && rawFab === null) {
+        approvalPct = rawApp;
+        fabricatPct = rawApp <= 100 ? Number((100 - rawApp).toFixed(2)) : 0;
+      } else if (rawFab !== null && rawApp === null) {
+        fabricatPct = rawFab;
+        approvalPct = rawFab <= 100 ? Number((100 - rawFab).toFixed(2)) : 0;
+      } else {
+        approvalPct = rawApp ?? 0;
+        fabricatPct = rawFab ?? 0;
+      }
+      break;
+    }
+  }
+
+  let coPerHourPrice = 50;
+  for (const src of validSources) {
+    const rawCo = toFiniteNumber(src?.COPerHourPrice);
+    if (rawCo !== null && rawCo > 0) {
+      coPerHourPrice = rawCo;
+      break;
+    }
+  }
+
+  const formatCompact = (val) =>
+    Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
+
+  return {
+    approvalPercentage: approvalPct,
+    fabricatPercentage: fabricatPct,
+    approvalPctText: formatCompact(approvalPct),
+    fabricatPctText: formatCompact(fabricatPct),
+    coPerHourPrice,
+    coRateShortText: formatCompact(coPerHourPrice),
+    coRateTwoDecimalsText: coPerHourPrice.toFixed(2),
+  };
+};
+
+export const formatCompactPct = (val, fallback = "") => {
+  if (val === null || val === undefined || String(val).trim() === "") {
+    return fallback;
+  }
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+};
+
+/**
+ * Build the Billing Cycle HTML sentence for Proposal Terms & Conditions.
+ * Omits the fabrication segment when only Approval % is selected.
+ */
+export const buildBillingCycleHtml = ({
+  mode = "both",
+  approvalPctText = "80",
+  fabricatPctText = "20",
+} = {}) => {
+  const approvalPart = `<strong>${approvalPctText}%</strong> upon submission of shop drawings for approval`;
+  return mode === "both"
+    ? `${approvalPart} and <strong>${fabricatPctText}%</strong> upon submission of shop drawings for fabrication.`
+    : `${approvalPart}.`;
+};
+
+/**
+ * Build the separate Extra Work Rate HTML sentence for Proposal Terms & Conditions.
+ */
+export const buildExtraWorkRateHtml = ({
+  currencySymbol = "$",
+  coRateShortText = "50",
+} = {}) =>
+  `Extra work outside the original scope shall be billed at <strong>${currencySymbol}${coRateShortText}/hour</strong>.`;
+
+const hasVisibleText = (html) => {
+  const plain = String(html || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain.length > 0;
+};
+
+const normalizeInlineListHtml = (rawHtml) => {
+  const normalized = String(rawHtml || "")
+    .replace(/<\/p>\s*<p[^>]*>/gi, "<br />")
+    .replace(/<\/?p[^>]*>/gi, "")
+    .replace(/\r?\n/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return hasVisibleText(normalized) ? normalized : "";
+};
+
+const extractInnerListItems = (listHtml, listType) => {
+  const items = [];
+  const liMatches = [...String(listHtml || "").matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)];
+  for (const match of liMatches) {
+    const cleanedLi = normalizeInlineListHtml(match[1]);
+    if (cleanedLi) {
+      items.push({ html: cleanedLi, listType });
+    }
+  }
+  return items;
+};
+
+/**
+ * Parse mixed estimation inclusions/exclusions (array, JSON array, HTML with ul/ol/p/div/br, or plain text)
+ * into ordered block tokens. Never splits a single <li> on <br> or newlines into new bullet pointers,
+ * and never forces bullets onto plain <p>/<div>/<br> lines unless inside <ul>/<ol>.
+ */
+export const extractScopeBlocks = (data) => {
+  if (!data) return [];
+  if (Array.isArray(data)) {
+    return data
+      .map((item) => normalizeInlineListHtml(item))
+      .filter(Boolean)
+      .map((html) => ({ html, listType: "ul" }));
+  }
+  if (typeof data !== "string") return [];
+  const trimmed = data.trim();
+  if (!trimmed) return [];
+
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .map((item) => normalizeInlineListHtml(item))
+        .filter(Boolean)
+        .map((html) => ({ html, listType: "ul" }));
+    }
+  } catch {
+    // Parse as HTML or plain text
+  }
+
+  const cleaned = trimmed.replace(/<span[^>]*>/gi, "").replace(/<\/span>/gi, "");
+
+  if (/<(?:ul|ol|li|p|div|h[1-6])\b/i.test(cleaned)) {
+    const blocks = [];
+    const blockRegex =
+      /(<ul\b[^>]*>[\s\S]*?<\/ul>|<ol\b[^>]*>[\s\S]*?<\/ol>|<li\b[^>]*>[\s\S]*?<\/li>|<div\b[^>]*>[\s\S]*?<\/div>|<p\b[^>]*>[\s\S]*?<\/p>|<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]>)/gi;
+
+    let lastIdx = 0;
+    let match;
+    while ((match = blockRegex.exec(cleaned)) !== null) {
+      const gap = cleaned.slice(lastIdx, match.index);
+      if (hasVisibleText(gap)) {
+        const inlineGap = gap.replace(/\r?\n/g, " ").trim();
+        blocks.push({ html: inlineGap, listType: null });
+      }
+      lastIdx = blockRegex.lastIndex;
+
+      const token = match[0];
+      if (/^<ul\b/i.test(token)) {
+        blocks.push(...extractInnerListItems(token, "ul"));
+      } else if (/^<ol\b/i.test(token)) {
+        blocks.push(...extractInnerListItems(token, "ol"));
+      } else if (/^<li\b/i.test(token)) {
+        const inner = token.replace(/^<li\b[^>]*>|<\/li>$/gi, "");
+        const cleanedLi = normalizeInlineListHtml(inner);
+        if (cleanedLi) blocks.push({ html: cleanedLi, listType: "ul" });
+      } else if (/^<div\b/i.test(token)) {
+        const inner = token.replace(/^<div\b[^>]*>|<\/div>$/gi, "");
+        if (/<(?:ul|ol|li|p|div|h[1-6])\b/i.test(inner)) {
+          blocks.push(...extractScopeBlocks(inner));
+        } else {
+          const cleanedDiv = inner.replace(/\r?\n/g, " ").trim();
+          if (hasVisibleText(cleanedDiv)) {
+            blocks.push({ html: cleanedDiv, listType: null });
+          }
+        }
+      } else if (/^<p\b/i.test(token)) {
+        const inner = token.replace(/^<p\b[^>]*>|<\/p>$/gi, "");
+        if (/<(?:ul|ol)\b/i.test(inner)) {
+          blocks.push(...extractScopeBlocks(inner));
+        } else {
+          const cleanedP = inner.replace(/\r?\n/g, " ").trim();
+          if (hasVisibleText(cleanedP)) {
+            blocks.push({ html: cleanedP, listType: null });
+          }
+        }
+      } else {
+        const inner = token.replace(/^<h[1-6]\b[^>]*>|<\/h[1-6]>$/gi, "");
+        const cleanedH = inner.replace(/\r?\n/g, " ").trim();
+        if (hasVisibleText(cleanedH)) {
+          blocks.push({
+            html: /^<strong\b/i.test(cleanedH) ? cleanedH : `<strong>${cleanedH}</strong>`,
+            listType: null,
+          });
+        }
+      }
+    }
+
+    const tail = cleaned.slice(lastIdx);
+    if (hasVisibleText(tail)) {
+      blocks.push({ html: tail.replace(/\r?\n/g, " ").trim(), listType: null });
+    }
+    return blocks;
+  }
+
+  return cleaned
+    .replace(/<br\s*\/?>/gi, "\n")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => hasVisibleText(line))
+    .map((html) => ({ html, listType: null }));
+};
+
+export const estimateScopeBlockPx = (block) => {
+  const html = typeof block === "string" ? block : block?.html || "";
+  const segments = String(html)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .split(/\r?\n/);
+
+  let wrappedLines = 0;
+  for (const seg of segments) {
+    const plain = seg
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    wrappedLines += Math.max(1, Math.ceil(plain.length / 44));
+  }
+  return Math.max(1, wrappedLines) * 17.5 + 3.5;
+};
+
+export const renderScopeBlocksHtml = (blocks) => {
+  if (!blocks || blocks.length === 0) {
+    return '<p style="margin: 2px 0 0 0; font-size: 12px; line-height: 1.45; color: #4b5563; text-transform: none;">None specified.</p>';
+  }
+
+  const out = [];
+  let i = 0;
+  while (i < blocks.length) {
+    const current = blocks[i];
+    if (current?.listType === "ul" || current?.listType === "ol") {
+      const listType = current.listType;
+      const listStyleType = listType === "ol" ? "decimal" : "disc";
+      const listItems = [];
+      while (i < blocks.length && blocks[i]?.listType === listType) {
+        listItems.push(
+          `<li style="margin-bottom: 3px; word-wrap: break-word; overflow-wrap: break-word; text-transform: none;">${blocks[i].html}</li>`,
+        );
+        i += 1;
+      }
+      out.push(
+        `<${listType} style="list-style-type: ${listStyleType}; margin: 2px 0 3px 0; padding-left: 18px; font-size: 12px; line-height: 1.45; color: #374151; text-transform: none;">${listItems.join("")}</${listType}>`,
+      );
+    } else {
+      const html = typeof current === "string" ? current : current?.html || "";
+      out.push(
+        `<div style="margin: 0 0 3px 0; font-size: 12px; line-height: 1.45; color: #374151; word-wrap: break-word; overflow-wrap: break-word; text-transform: none;">${html}</div>`,
+      );
+      i += 1;
+    }
+  }
+
+  return out.join("");
+};
+
 export const buildStandaloneProposalDocument = (
   proposalHtml,
   title = "Proposal",
