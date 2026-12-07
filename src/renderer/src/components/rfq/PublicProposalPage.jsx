@@ -44,6 +44,7 @@ const PublicProposalPage = () => {
   const [proposal, setProposal] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
   const [previewType, setPreviewType] = useState('')
+  const [previewHtml, setPreviewHtml] = useState('')
   const [loading, setLoading] = useState(true)
   const [fileError, setFileError] = useState('')
   const [action, setAction] = useState('')
@@ -76,6 +77,8 @@ const PublicProposalPage = () => {
       setLoading(true)
       setProposal(null)
       setPreviewUrl('')
+      setPreviewType('')
+      setPreviewHtml('')
       setFileError('')
       setOutcome('')
       try {
@@ -108,22 +111,54 @@ const PublicProposalPage = () => {
           remarks: ''
         }))
 
+        const fallbackHtml =
+          metadata?.rfqResponse?.description ||
+          metadata?.response?.description ||
+          metadata?.description ||
+          metadata?.proposalHtml ||
+          metadata?.html ||
+          ''
+
         try {
           const fileBlob = await Service.viewPublicProposalFile(token)
           if (!(fileBlob instanceof Blob)) {
             throw new Error('The proposal preview could not be loaded.')
           }
-          objectUrl = URL.createObjectURL(fileBlob)
-          if (active) {
-            setPreviewUrl(objectUrl)
-            setPreviewType(fileBlob.type || '')
+          const mimeType = String(fileBlob.type || '').toLowerCase()
+          const fileNameLower = getProposalFileName(metadata).toLowerCase()
+          const isHtmlBlob =
+            mimeType.includes('html') ||
+            fileNameLower.endsWith('.html') ||
+            fileNameLower.endsWith('.htm')
+
+          if (isHtmlBlob) {
+            const htmlText = await fileBlob.text()
+            if (active) {
+              setPreviewHtml(htmlText)
+              setPreviewType('text/html')
+            }
+          } else {
+            objectUrl = URL.createObjectURL(fileBlob)
+            if (active) {
+              setPreviewUrl(objectUrl)
+              setPreviewType(fileBlob.type || '')
+              if (!mimeType.includes('pdf') && !mimeType.startsWith('image/') && fallbackHtml) {
+                setPreviewHtml(fallbackHtml)
+              }
+            }
           }
         } catch (error) {
           console.error('Could not load public proposal file:', error)
-          if (active)
-            setFileError(
-              'The proposal preview is currently unavailable. You can still download the file.'
-            )
+          if (active) {
+            if (typeof fallbackHtml === 'string' && fallbackHtml.trim()) {
+              setPreviewHtml(fallbackHtml)
+              setPreviewType('text/html')
+            } else {
+              setFileError(
+                'The proposal preview is currently unavailable. You can still download the file.'
+              )
+            }
+          }
         }
       } catch (error) {
         console.error('Could not load public proposal:', error)
@@ -428,6 +463,26 @@ const PublicProposalPage = () => {
               </div>
               {fileError ? (
                 <div className="p-8 text-center text-sm text-amber-800">{fileError}</div>
+              ) : previewHtml ? (
+                <div className="w-full overflow-x-auto bg-slate-200/80 p-2 sm:p-4">
+                  <style>{`
+                    .proposal-public-viewer .proposal-doc-wrapper {
+                      min-width: max-content;
+                      margin: 0 auto;
+                    }
+                    .proposal-public-viewer .proposal-page {
+                      max-width: none !important;
+                      min-height: 297mm !important;
+                      height: auto !important;
+                      overflow: visible !important;
+                      flex-shrink: 0;
+                    }
+                  `}</style>
+                  <div
+                    className="proposal-public-viewer"
+                    dangerouslySetInnerHTML={{ __html: previewHtml }}
+                  />
+                </div>
               ) : previewUrl && previewType.includes('pdf') ? (
                 <iframe
                   title="Proposal document preview"

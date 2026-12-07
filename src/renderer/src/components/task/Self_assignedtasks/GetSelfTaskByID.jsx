@@ -110,6 +110,8 @@ const GetSelfTaskByID = ({ id, onClose, refresh }) => {
       toast.success(successMessage[action])
       await fetchTask()
       refresh?.()
+      window.dispatchEvent(new Event('task-updated'))
+      window.dispatchEvent(new Event('dashboard-refresh'))
     } catch (error) {
       console.error(`Failed to ${action} self-task:`, error)
       toast.error(error?.response?.data?.message || `Could not ${action} task`)

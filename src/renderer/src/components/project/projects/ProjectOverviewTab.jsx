@@ -18,6 +18,7 @@ const ProjectOverviewTab = ({
   submittalCount,
   submittalData,
   changeOrderCount,
+  changeOrderData = [],
   milestones,
   filesCount,
   setActiveTab,
@@ -37,6 +38,9 @@ const ProjectOverviewTab = ({
         milestones={milestones}
         submittalData={submittalData}
         rfiData={rfiData}
+        changeOrderCount={changeOrderCount}
+        changeOrderData={changeOrderData}
+        projectStage={project?.stage}
         setActiveTab={setActiveTab}
         onRfiUpdated={fetchProject}
       />

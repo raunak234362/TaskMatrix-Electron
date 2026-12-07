@@ -1,20 +1,28 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { useNavigate } from "react-router-dom";
 import Service from "../../api/Service";
-import { Calendar, Loader2, ChevronLeft } from "lucide-react";
-import { setProjectData, updateProject } from "../../store/projectSlice";
+import { Calendar, Loader2 } from "lucide-react";
+import { setProjectData } from "../../store/projectSlice";
 import { setProjectDashboardData } from "../../store/dashboardSlice";
 import Modal from "../ui/Modal";
 import GetProjectById from "../project/projects/GetProjectById";
 import MonthlyProjectStats from "./components/MonthlyProjectStats";
 import ProjectListModal from "./components/ProjectListModal";
-
 import { Button } from "../ui/button";
+import {
+  MONTHS_SHORT,
+  buildYearMonthDateRange,
+  extractArrayList,
+  getProjectDateValue,
+  groupProjectsByTeam,
+  matchesYearMonthFilter,
+  normalizeProjectStatus,
+  normalizeStageGroup,
+  parseLocalOrIsoDate,
+} from "./projectDashboardUtils";
 
 const ProjectDashboard = () => {
   const dispatch = useDispatch();
-  const navigate = useNavigate();
   const projects = useSelector(
     (state) => state.projectInfo?.projectData || [],
   );
@@ -30,6 +38,8 @@ const ProjectDashboard = () => {
   const [selectedYear, setSelectedYear] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(null);
   const [loading, setLoading] = useState(!isCacheValid);
+  const [dateFilterLoading, setDateFilterLoading] = useState(false);
+  const [dateScopedProjects, setDateScopedProjects] = useState(null);
   const [selectedProjectForModal, setSelectedProjectForModal] =
     useState(null);
 
@@ -41,38 +51,26 @@ const ProjectDashboard = () => {
   const [listModalProjects, setListModalProjects] = useState([]);
   const [listModalStatus, setListModalStatus] = useState("");
 
-  const projectStats = useMemo(() => {
-    return projects.reduce(
-      (acc, p) => {
-        acc.total++;
-        if (p.status === "ACTIVE") acc.active++;
-        else if (p.status === "COMPLETE") acc.completed++;
-        else if (p.status === "ONHOLD") acc.onHold++;
-        return acc;
-      },
-      { total: 0, active: 0, completed: 0, onHold: 0 },
-    );
-  }, [projects]);
-
-  const months = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
+  const months = MONTHS_SHORT;
 
   const years = useMemo(() => {
+    const yearSet = new Set();
     const currentYear = new Date().getFullYear();
-    return Array.from({ length: 5 }, (_, i) => currentYear - i);
-  }, []);
+    for (let i = 0; i < 5; i += 1) {
+      yearSet.add(currentYear - i);
+    }
+    projects.forEach((p) => {
+      const d = parseLocalOrIsoDate(getProjectDateValue(p));
+      if (d) yearSet.add(d.getFullYear());
+    });
+    allTasks.forEach((t) => {
+      const taskDate = parseLocalOrIsoDate(
+        t?.start_date || t?.startDate || t?.created_at || t?.createdAt,
+      );
+      if (taskDate) yearSet.add(taskDate.getFullYear());
+    });
+    return Array.from(yearSet).sort((a, b) => b - a);
+  }, [projects, allTasks]);
 
   const fetchDashboardData = useCallback(async ({ background = false } = {}) => {
     try {
@@ -80,23 +78,23 @@ const ProjectDashboard = () => {
         setLoading(true);
       }
       const [projectsRes, tasksRes, teamsRes] = await Promise.all([
-        Service.GetAllProjects(),
+        Service.GetAllProjectsAllPages(),
         Service.GetAllTask(),
         Service.AllTeam(),
       ]);
 
       const payload = { cacheKey };
       if (teamsRes) {
-        payload.allTeams = Array.isArray(teamsRes) ? teamsRes : teamsRes.data || [];
+        payload.allTeams = extractArrayList(teamsRes);
       }
-      if (tasksRes?.data) {
-        payload.allTasks = Array.isArray(tasksRes.data) ? tasksRes.data : [];
+      if (tasksRes) {
+        payload.allTasks = extractArrayList(tasksRes);
       }
 
       dispatch(setProjectDashboardData(payload));
 
-      if (projectsRes?.data) {
-        dispatch(setProjectData(projectsRes.data));
+      if (projectsRes) {
+        dispatch(setProjectData(extractArrayList(projectsRes)));
       }
     } catch (error) {
       console.error("Error fetching dashboard data:", error);
@@ -116,99 +114,140 @@ const ProjectDashboard = () => {
     }
   }, [isCacheValid, isStale, fetchDashboardData]);
 
-  const projectsWithStats = useMemo(() => {
-    return projects.map((project) => {
-      const projectTasks = allTasks.filter(
-        (task) => task.project_id === project.id,
-      );
+  useEffect(() => {
+    const handleRefresh = () => {
+      fetchDashboardData({ background: true });
+    };
+    window.addEventListener("dashboard-refresh", handleRefresh);
+    window.addEventListener("project-updated", handleRefresh);
+    return () => {
+      window.removeEventListener("dashboard-refresh", handleRefresh);
+      window.removeEventListener("project-updated", handleRefresh);
+    };
+  }, [fetchDashboardData]);
 
-      const workedSeconds = projectTasks.reduce((sum, task) => {
-        const taskSeconds = (task.workingHourTask || []).reduce(
-          (tSum, wht) => tSum + (wht.duration_seconds || 0),
-          0,
-        );
-        return sum + taskSeconds;
-      }, 0);
+  // When a specific year (with or without a month) is selected, query server-side date range with 50-per-page pagination
+  useEffect(() => {
+    if (selectedYear === null || selectedYear === undefined) {
+      setDateScopedProjects(null);
+      setDateFilterLoading(false);
+      return undefined;
+    }
 
-      const estimatedHours = project.estimatedHours || 0;
-      const workedHours = workedSeconds / 3600;
-      const isOverrun = workedHours > estimatedHours && estimatedHours > 0;
+    let active = true;
+    const { startDate, endDate } = buildYearMonthDateRange(
+      selectedYear,
+      selectedMonth,
+    );
 
-      return {
-        ...project,
-        workedSeconds,
-        workedHours, // Keep for backward compatibility if needed
-        isOverrun,
-      };
-    });
-  }, [projects, allTasks]);
+    const fetchScopedProjects = async () => {
+      try {
+        setDateFilterLoading(true);
+        const res = await Service.GetAllProjectsAllPages({ startDate, endDate });
+        if (active) {
+          setDateScopedProjects(extractArrayList(res));
+        }
+      } catch (error) {
+        console.error("Error fetching date-filtered projects:", error);
+        if (active) {
+          setDateScopedProjects(null);
+        }
+      } finally {
+        if (active) {
+          setDateFilterLoading(false);
+        }
+      }
+    };
+
+    fetchScopedProjects();
+    return () => {
+      active = false;
+    };
+  }, [selectedYear, selectedMonth]);
+
+  const enrichProjectsWithStats = useCallback(
+    (projectList) => {
+      const tasksByProjectId = new Map();
+      allTasks.forEach((task) => {
+        const pid =
+          task?.project?.id ??
+          task?.project?._id ??
+          task?.project_id ??
+          task?.projectId;
+        if (pid === undefined || pid === null) return;
+        const key = String(pid);
+        if (!tasksByProjectId.has(key)) tasksByProjectId.set(key, []);
+        tasksByProjectId.get(key).push(task);
+      });
+
+      return projectList.map((project) => {
+        const projectTasks = tasksByProjectId.get(String(project.id)) || [];
+        const workedSeconds = projectTasks.reduce((sum, task) => {
+          const st = String(task?.status || "").trim().toLowerCase();
+          if (st === "wrong_allocation" || st === "absent") return sum;
+          const taskSeconds = (task.workingHourTask || []).reduce(
+            (tSum, wht) => tSum + (Number(wht?.duration_seconds) || 0),
+            0,
+          );
+          return sum + taskSeconds;
+        }, 0);
+
+        const estimatedHours = Number(project.estimatedHours) || 0;
+        const workedHours = workedSeconds / 3600;
+        const isOverrun = workedHours > estimatedHours && estimatedHours > 0;
+
+        return {
+          ...project,
+          workedSeconds,
+          workedHours,
+          isOverrun,
+        };
+      });
+    },
+    [allTasks],
+  );
+
+  const projectsWithStats = useMemo(
+    () => enrichProjectsWithStats(projects),
+    [projects, enrichProjectsWithStats],
+  );
 
   const filteredProjects = useMemo(() => {
-    return projectsWithStats.filter((project) => {
-      const projectDate = new Date(project.startDate);
+    if (selectedYear !== null && selectedYear !== undefined && dateScopedProjects !== null) {
+      return enrichProjectsWithStats(dateScopedProjects);
+    }
 
-      const matchesYear =
-        selectedYear === null ||
-        selectedYear === undefined ||
-        projectDate.getFullYear() === selectedYear;
-
-      const matchesMonth =
-        selectedMonth === null ||
-        selectedMonth === undefined ||
-        projectDate.getMonth() === selectedMonth;
-
-      return matchesYear && matchesMonth;
-    });
-  }, [projectsWithStats, selectedYear, selectedMonth]);
+    return projectsWithStats.filter((project) =>
+      matchesYearMonthFilter(
+        getProjectDateValue(project),
+        selectedYear,
+        selectedMonth,
+      ),
+    );
+  }, [
+    dateScopedProjects,
+    enrichProjectsWithStats,
+    projectsWithStats,
+    selectedYear,
+    selectedMonth,
+  ]);
 
   // Group projects by Team
-  const projectsByTeam = useMemo(() => {
-    const stages = ["IFA", "IFC", "COR"];
-    const grouped = {};
+  const projectsByTeam = useMemo(
+    () => groupProjectsByTeam(filteredProjects, allTeams),
+    [filteredProjects, allTeams],
+  );
 
-    filteredProjects.forEach((project) => {
-      const teamId = project.team?.id || "unassigned";
-      const teamName = project.team?.name || "Unassigned";
-
-      if (!grouped[teamId]) {
-        grouped[teamId] = {
-          teamName,
-          projects: [],
-          totalSeconds: 0,
-          stats: {
-            IFA: { active: 0, onHold: 0, completed: 0, total: 0 },
-            IFC: { active: 0, onHold: 0, completed: 0, total: 0 },
-            COR: { active: 0, onHold: 0, completed: 0, total: 0 },
-          },
-        };
-      }
-
-      grouped[teamId].projects.push(project);
-      grouped[teamId].totalSeconds += project.workedSeconds || 0;
-
-      const stage = project.stage;
-      if (stages.includes(stage)) {
-        const s = stage;
-        grouped[teamId].stats[s].total += 1;
-        if (project.status === "ACTIVE") grouped[teamId].stats[s].active += 1;
-        else if (project.status === "ONHOLD")
-          grouped[teamId].stats[s].onHold += 1;
-        else if (project.status === "COMPLETE")
-          grouped[teamId].stats[s].completed += 1;
-      }
-    });
-
-    return grouped;
-  }, [filteredProjects]);
-
-  const handleStatClick = (
-    projects,
-    stage,
-    status,
-  ) => {
-    let filtered = stage === "ALL" ? projects : projects.filter((p) => p.stage === stage);
+  const handleStatClick = (clickedProjects, stage, status) => {
+    let filtered =
+      stage === "ALL"
+        ? clickedProjects
+        : clickedProjects.filter((p) => normalizeStageGroup(p.stage) === stage);
     if (status !== "TOTAL") {
-      filtered = filtered.filter((p) => p.status === status);
+      const targetStatus = normalizeProjectStatus(status);
+      filtered = filtered.filter(
+        (p) => normalizeProjectStatus(p.status) === targetStatus,
+      );
     }
     setListModalProjects(filtered);
     setListModalStatus(`${stage} - ${status.replace("_", " ")}`);
@@ -298,6 +337,12 @@ const ProjectDashboard = () => {
               ))}
             </div>
           </div>
+          {dateFilterLoading && (
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 shrink-0 px-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-green-600" />
+              <span>Updating...</span>
+            </div>
+          )}
         </div>
       </div>
       <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 pb-10">

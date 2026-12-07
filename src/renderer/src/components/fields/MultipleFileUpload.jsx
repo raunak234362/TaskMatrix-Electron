@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Upload, X, FileText, Paperclip } from "lucide-react";
+import { Upload, X, FileText, Eye, Download } from "lucide-react";
+import platform from "../../platform";
 
 /**
  * A reusable component for uploading multiple files.
@@ -88,6 +89,22 @@ function MultipleFileUpload({
     onFilesChange(updatedFiles);
   };
 
+  const previewBlobFile = async (file, displayName) => {
+    if (!(file instanceof Blob)) return;
+    await platform.files.open({
+      blob: file,
+      filename: displayName || file.name || "attachment",
+    });
+  };
+
+  const downloadBlobFile = async (file, displayName) => {
+    if (!(file instanceof Blob)) return;
+    await platform.files.save({
+      blob: file,
+      filename: displayName || "attachment",
+    });
+  };
+
   const formatFileSize = (bytes) => {
     if (bytes === undefined || bytes === null || isNaN(bytes)) return "Existing Attachment";
     if (bytes === 0) return "0 B";
@@ -159,24 +176,60 @@ function MultipleFileUpload({
                       <FileText className="w-4 h-4 text-[#6bbd45]" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-black truncate" title={displayName}>
-                        {displayName}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-bold text-black truncate" title={displayName}>
+                          {displayName}
+                        </p>
+                        {file?.isGeneratedProposal && (
+                          <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase bg-green-100 text-green-800 border border-[#6bbd45] rounded">
+                            Proposal PDF
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[10px] text-gray-400 font-medium uppercase">
                         {formatFileSize(file.size)}
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeFile(index);
-                    }}
-                    className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-600 transition-all"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {file instanceof Blob && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            previewBlobFile(file, displayName);
+                          }}
+                          title="Preview file"
+                          className="p-1.5 rounded-lg hover:bg-blue-50 text-gray-500 hover:text-blue-700 transition-all"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            downloadBlobFile(file, displayName);
+                          }}
+                          title="Download file"
+                          className="p-1.5 rounded-lg hover:bg-green-50 text-gray-500 hover:text-green-700 transition-all"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeFile(index);
+                      }}
+                      title="Remove file"
+                      className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-600 transition-all"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               );
             })}

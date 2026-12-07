@@ -66,17 +66,23 @@ const RichTextEditor = ({
     >
       <style>
         {`
-          .rich-text-editor .jodit-wysiwyg ul {
+          .rich-text-editor:not(.proposal-editor-richtext) .jodit-wysiwyg ul {
             list-style-type: disc !important;
             padding-left: 40px !important;
             margin-top: 8px !important;
             margin-bottom: 8px !important;
           }
-          .rich-text-editor .jodit-wysiwyg ol {
+          .rich-text-editor:not(.proposal-editor-richtext) .jodit-wysiwyg ol {
             list-style-type: decimal !important;
             padding-left: 40px !important;
             margin-top: 8px !important;
             margin-bottom: 8px !important;
+          }
+          .rich-text-editor.proposal-editor-richtext .jodit-wysiwyg ul {
+            list-style-type: disc;
+          }
+          .rich-text-editor.proposal-editor-richtext .jodit-wysiwyg ol {
+            list-style-type: decimal;
           }
           .rich-text-editor .jodit-wysiwyg li {
             display: list-item !important;

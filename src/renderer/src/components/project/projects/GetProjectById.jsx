@@ -521,6 +521,7 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
                 submittalCount={submittalData.length}
                 submittalData={submittalData}
                 changeOrderCount={changeOrderData.length}
+                changeOrderData={changeOrderData}
                 milestones={milestones}
                 filesCount={project.files?.length || project.documents?.length || 0}
                 setActiveTab={setActiveTab}

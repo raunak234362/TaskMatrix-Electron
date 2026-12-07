@@ -84,6 +84,12 @@ select {
   text-transform: none;
 }
 
+.proposal-doc-wrapper.proposal-doc-wrapper.proposal-doc-wrapper,
+.proposal-doc-wrapper.proposal-doc-wrapper.proposal-doc-wrapper *:not(.proposal-upper) {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 /* Hide native calendar icon and make entire input clickable */
 .clean-date-input::-webkit-calendar-picker-indicator {
   background: transparent;
@@ -216,11 +222,11 @@ div[class*="-menu"] {
   margin-bottom: 0.25rem !important;
 }
 
-/* Enforce font size matching sidebar (text-sm, 14px) for editor and overview scope */
-.jodit-wysiwyg,
-.jodit-wysiwyg p,
-.jodit-wysiwyg li,
-.jodit-wysiwyg span,
+/* Enforce font size matching sidebar (text-sm, 14px) for standard editors and overview scope; preserve custom document styling inside proposal editor */
+.rich-text-editor:not(.proposal-editor-richtext) .jodit-wysiwyg,
+.rich-text-editor:not(.proposal-editor-richtext) .jodit-wysiwyg p,
+.rich-text-editor:not(.proposal-editor-richtext) .jodit-wysiwyg li,
+.rich-text-editor:not(.proposal-editor-richtext) .jodit-wysiwyg span,
 .prose,
 .prose-sm,
 .prose p,

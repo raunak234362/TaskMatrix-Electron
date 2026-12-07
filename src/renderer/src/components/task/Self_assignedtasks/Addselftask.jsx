@@ -253,6 +253,8 @@ const AddSelfTask = ({ onCancel, onSuccess }) => {
       }
 
       toast.success('Self task created successfully!')
+      window.dispatchEvent(new Event('task-updated'))
+      window.dispatchEvent(new Event('dashboard-refresh'))
 
       // Reset form with defaults
       reset({

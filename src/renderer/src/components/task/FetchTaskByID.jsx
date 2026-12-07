@@ -270,12 +270,35 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
     }).format(new Date(dateString))
   }
 
+  const getLatestWorkType = (workingHourTask) => {
+    if (!Array.isArray(workingHourTask) || workingHourTask.length === 0) return ''
+    const active = workingHourTask.find(
+      (wh) =>
+        wh?.ended_at === null ||
+        wh?.ended_at === undefined ||
+        String(wh.ended_at).toLowerCase() === 'null' ||
+        !wh.ended_at
+    )
+    if (active) return String(active.type || '').trim().toUpperCase()
+    const sorted = [...workingHourTask].sort((a, b) => {
+      const ta = Date.parse(a?.updated_at || a?.ended_at || a?.started_at || a?.created_at || '') || 0
+      const tb = Date.parse(b?.updated_at || b?.ended_at || b?.started_at || b?.created_at || '') || 0
+      return tb - ta
+    })
+    return String(sorted[0]?.type || '').trim().toUpperCase()
+  }
+
   const isReworkMode = (targetTask) => {
     const tId = targetTask?.id ?? id
+    const statusUpper = String(targetTask?.status || '').trim().toUpperCase()
+    const hasLatestReworkSession =
+      ['IN_PROGRESS', 'BREAK', 'PAUSE', 'PAUSED'].includes(statusUpper) &&
+      getLatestWorkType(targetTask?.workingHourTask) === 'REWORK'
     return (
-      String(targetTask?.status || '').trim().toUpperCase() === 'REWORK' ||
+      statusUpper === 'REWORK' ||
       String(targetTask?.taskType || '').trim().toUpperCase() === 'REWORK' ||
       Boolean(targetTask?.isRework) ||
+      hasLatestReworkSession ||
       (tId != null && sessionStorage.getItem(`reworkTask_${tId}`) === 'true')
     )
   }
@@ -337,8 +360,15 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
           console.log('FetchTaskByID handleAction pause taskId:', taskId, 'activeWorkID:', activeWorkID)
           let whIdToUse = activeWorkID
           if (!whIdToUse) {
-            console.warn('FetchTaskByID handleAction pause: no work session found. Attempting self-healing resume...')
-            await Service.TaskResume(taskId)
+            console.warn('FetchTaskByID handleAction pause: no work session found. Attempting self-healing restart...')
+            if (rework) {
+              await Service.ReworkStart(taskId, {
+                reworkStartTime: new Date().toISOString(),
+                type: 'REWORK'
+              })
+            } else {
+              await Service.TaskResume(taskId)
+            }
             const freshTaskRes = await Service.GetTaskById(taskId)
             const freshTask = freshTaskRes?.data || freshTaskRes
             whIdToUse = resolveLatestWorkId(freshTask?.workingHourTask)
@@ -356,10 +386,16 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
           break
         }
         case 'resume':
-          console.log('FetchTaskByID handleAction resume taskId:', taskId)
-          await Service.TaskResume(taskId)
+          console.log('FetchTaskByID handleAction resume taskId:', taskId, 'rework:', rework)
           if (rework) {
+            await Service.ReworkStart(taskId, {
+              reworkStartTime: new Date().toISOString(),
+              type: 'REWORK'
+            })
+            sessionStorage.setItem(`reworkTask_${taskId}`, 'true')
             sessionStorage.setItem(`reworkPhase_${taskId}`, 'IN_PROGRESS')
+          } else {
+            await Service.TaskResume(taskId)
           }
           toast.success('Task resumed')
           timer.resumeTask()
@@ -368,8 +404,15 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
           console.log('FetchTaskByID handleAction end taskId:', taskId, 'activeWorkID:', activeWorkID)
           let whIdToUse = activeWorkID
           if (!whIdToUse) {
-            console.warn('FetchTaskByID handleAction end: no work session found. Attempting self-healing resume...')
-            await Service.TaskResume(taskId)
+            console.warn('FetchTaskByID handleAction end: no work session found. Attempting self-healing restart...')
+            if (rework) {
+              await Service.ReworkStart(taskId, {
+                reworkStartTime: new Date().toISOString(),
+                type: 'REWORK'
+              })
+            } else {
+              await Service.TaskResume(taskId)
+            }
             const freshTaskRes = await Service.GetTaskById(taskId)
             const freshTask = freshTaskRes?.data || freshTaskRes
             whIdToUse = resolveLatestWorkId(freshTask?.workingHourTask)
@@ -430,9 +473,16 @@ const FetchTaskByID = ({ id, onClose, refresh, readOnly = false }) => {
     if (!taskId) return
 
     if (!whIdToUse) {
-      console.warn('FetchTaskByID handleEndTask: no work session found. Attempting self-healing resume...')
+      console.warn('FetchTaskByID handleEndTask: no work session found. Attempting self-healing restart...')
       try {
-        await Service.TaskResume(taskId)
+        if (isReworkMode(task)) {
+          await Service.ReworkStart(taskId, {
+            reworkStartTime: new Date().toISOString(),
+            type: 'REWORK'
+          })
+        } else {
+          await Service.TaskResume(taskId)
+        }
         const freshTaskRes = await Service.GetTaskById(taskId)
         const freshTask = freshTaskRes?.data || freshTaskRes
         whIdToUse = resolveLatestWorkId(freshTask?.workingHourTask)
