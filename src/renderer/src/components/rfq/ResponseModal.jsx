@@ -25,6 +25,7 @@ import {
 } from "./ProposalModals";
 import {
   buildBillingCycleHtml,
+  buildExtraWorkRateHtml,
   buildStandaloneProposalDocument,
   estimateScopeBlockPx,
   extractScopeBlocks,
@@ -157,6 +158,7 @@ const ResponseModal = ({
   const [billingCycleValues, setBillingCycleValues] = useState({
     approvalPercentage: "",
     fabricatPercentage: "",
+    coPerHourPrice: "",
   });
   const [hasCustomBillingCycle, setHasCustomBillingCycle] = useState(false);
 
@@ -231,6 +233,7 @@ const ResponseModal = ({
       mode: terms.fabricatPercentage > 0 ? "both" : "approval",
       approvalPercentage: terms.approvalPctText,
       fabricatPercentage: terms.fabricatPctText,
+      coPerHourPrice: terms.coRateShortText,
     };
   };
 
@@ -247,13 +250,14 @@ const ResponseModal = ({
     const {
       approvalPctText: defaultApprovalPctText,
       fabricatPctText: defaultFabricatPctText,
-      coRateShortText,
+      coRateShortText: defaultCoRateText,
     } = resolveFabricatorBillingTerms(fabSources);
 
     const activeBilling = overrideBilling || {
       mode: billingCycleMode,
       approvalPercentage: billingCycleValues.approvalPercentage,
       fabricatPercentage: billingCycleValues.fabricatPercentage,
+      coPerHourPrice: billingCycleValues.coPerHourPrice,
     };
     const billingMode = activeBilling.mode === "approval" ? "approval" : "both";
     const resolvedApprovalPctText = formatCompactPct(
@@ -263,6 +267,10 @@ const ResponseModal = ({
     const resolvedFabricatPctText = formatCompactPct(
       activeBilling.fabricatPercentage,
       defaultFabricatPctText,
+    );
+    const resolvedCoRateText = formatCompactPct(
+      activeBilling.coPerHourPrice,
+      defaultCoRateText,
     );
 
     const now = new Date();
@@ -646,8 +654,12 @@ const ResponseModal = ({
             mode: billingMode,
             approvalPctText: resolvedApprovalPctText,
             fabricatPctText: resolvedFabricatPctText,
+          })}
+        </li>
+        <li style="${termItemStyle}">
+          <strong>EXTRA WORK RATE:</strong> ${buildExtraWorkRateHtml({
             currencySymbol,
-            coRateShortText,
+            coRateShortText: resolvedCoRateText,
           })}
         </li>
         <li style="${termItemStyle}">
@@ -776,6 +788,7 @@ const ResponseModal = ({
           mode: billingCycleMode,
           approvalPercentage: billingCycleValues.approvalPercentage,
           fabricatPercentage: billingCycleValues.fabricatPercentage,
+          coPerHourPrice: billingCycleValues.coPerHourPrice,
         }
       : resolveDefaultBillingConfig(selectedEstimation, fabData);
 
@@ -784,6 +797,7 @@ const ResponseModal = ({
       setBillingCycleValues({
         approvalPercentage: activeBilling.approvalPercentage,
         fabricatPercentage: activeBilling.fabricatPercentage,
+        coPerHourPrice: activeBilling.coPerHourPrice,
       });
     }
 
@@ -806,7 +820,11 @@ const ResponseModal = ({
       setProposalHtml("");
       setHasCustomProposalEdits(false);
       setBillingCycleMode("both");
-      setBillingCycleValues({ approvalPercentage: "", fabricatPercentage: "" });
+      setBillingCycleValues({
+        approvalPercentage: "",
+        fabricatPercentage: "",
+        coPerHourPrice: "",
+      });
       setHasCustomBillingCycle(false);
       if (getValues("description") === lastAutoCoverRef.current) {
         setValue("description", "");
@@ -845,6 +863,7 @@ const ResponseModal = ({
       setBillingCycleValues({
         approvalPercentage: initialBilling.approvalPercentage,
         fabricatPercentage: initialBilling.fabricatPercentage,
+        coPerHourPrice: initialBilling.coPerHourPrice,
       });
       setHasCustomBillingCycle(false);
 
@@ -889,6 +908,7 @@ const ResponseModal = ({
       mode: nextMode,
       approvalPercentage: billingCycleValues.approvalPercentage,
       fabricatPercentage: billingCycleValues.fabricatPercentage,
+      coPerHourPrice: billingCycleValues.coPerHourPrice,
     });
   };
 
@@ -916,6 +936,7 @@ const ResponseModal = ({
         mode: billingCycleMode,
         approvalPercentage: billingCycleValues.approvalPercentage,
         fabricatPercentage: billingCycleValues.fabricatPercentage,
+        coPerHourPrice: billingCycleValues.coPerHourPrice,
       },
       updatedItems,
     );
@@ -952,6 +973,10 @@ const ResponseModal = ({
 
   const handleGenerateAndAttachPdf = async () => {
     if (!proposalHtml || isGeneratingPdf) return;
+    if (selectedEstimationId && String(billingCycleValues.coPerHourPrice ?? "").trim() === "") {
+      toast.error("Please enter Extra Work Rate (/hour).");
+      return;
+    }
     try {
       setIsGeneratingPdf(true);
       const pdfFile = await generateProposalPdfFile({
@@ -980,6 +1005,10 @@ const ResponseModal = ({
 
   // Submit Handler
   const onSubmit = async (data) => {
+    if (selectedEstimationId && String(billingCycleValues.coPerHourPrice ?? "").trim() === "") {
+      toast.error("Please enter Extra Work Rate (/hour).");
+      return;
+    }
     let success = false;
     try {
       setLoading(true);
@@ -1034,7 +1063,11 @@ const ResponseModal = ({
       setProposalHtml("");
       setHasCustomProposalEdits(false);
       setBillingCycleMode("both");
-      setBillingCycleValues({ approvalPercentage: "", fabricatPercentage: "" });
+      setBillingCycleValues({
+        approvalPercentage: "",
+        fabricatPercentage: "",
+        coPerHourPrice: "",
+      });
       setHasCustomBillingCycle(false);
       lastAutoCoverRef.current = "";
       success = true;
@@ -1077,8 +1110,13 @@ const ResponseModal = ({
       billingCycleValues.fabricatPercentage,
       activeBillingTerms.fabricatPctText,
     ),
+  });
+  const previewExtraWorkRateHtml = buildExtraWorkRateHtml({
     currencySymbol: activeCurrencySymbol,
-    coRateShortText: activeBillingTerms.coRateShortText,
+    coRateShortText: formatCompactPct(
+      billingCycleValues.coPerHourPrice,
+      activeBillingTerms.coRateShortText,
+    ),
   });
 
   return (
@@ -1249,14 +1287,10 @@ const ResponseModal = ({
               {/* Billing Cycle Selection */}
               {selectedEstimationId && (
                 <div className="bg-white p-6 rounded-xl border border-black space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 pb-2">
+                  <div className="border-b border-black/10 pb-2">
                     <h3 className="text-sm text-black uppercase">
                       Billing Cycle
                     </h3>
-                    <span className="text-[11px] font-medium text-black/60">
-                      Extra work rate: {activeCurrencySymbol}
-                      {activeBillingTerms.coRateShortText}/hour
-                    </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1304,12 +1338,13 @@ const ResponseModal = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <label className="block text-[10px] text-black uppercase opacity-60">
-                        Approval (%)
+                        Approval (%) <span className="text-red-500">*</span>
                       </label>
                       <Input
                         type="number"
                         min="0"
                         max="100"
+                        required
                         value={billingCycleValues.approvalPercentage}
                         onChange={(e) =>
                           handleBillingCycleValueChange(
@@ -1325,12 +1360,13 @@ const ResponseModal = ({
                     {billingCycleMode === "both" && (
                       <div className="space-y-2 animate-in fade-in slide-in-from-left-4 duration-300">
                         <label className="block text-[10px] text-black uppercase opacity-60">
-                          Fabrication (%)
+                          Fabrication (%) <span className="text-red-500">*</span>
                         </label>
                         <Input
                           type="number"
                           min="0"
                           max="100"
+                          required
                           value={billingCycleValues.fabricatPercentage}
                           onChange={(e) =>
                             handleBillingCycleValueChange(
@@ -1349,6 +1385,45 @@ const ResponseModal = ({
                     className="text-xs text-black/80 bg-gray-50 border border-black/15 rounded-lg px-4 py-3 leading-relaxed"
                     dangerouslySetInnerHTML={{
                       __html: `<strong>BILLING CYCLE:</strong> ${previewBillingHtml}`,
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Extra Work Rate Selection */}
+              {selectedEstimationId && (
+                <div className="bg-white p-6 rounded-xl border border-black space-y-5">
+                  <div className="border-b border-black/10 pb-2">
+                    <h3 className="text-sm text-black uppercase">
+                      Extra Work Rate
+                    </h3>
+                  </div>
+
+                  <div className="space-y-2 max-w-md">
+                    <label className="block text-[10px] text-black uppercase opacity-60">
+                      Extra Work Rate ({activeCurrencySymbol}/hour) <span className="text-red-500">*</span>
+                    </label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="any"
+                      required
+                      value={billingCycleValues.coPerHourPrice}
+                      onChange={(e) =>
+                        handleBillingCycleValueChange(
+                          "coPerHourPrice",
+                          e.target.value,
+                        )
+                      }
+                      placeholder={activeBillingTerms.coRateShortText}
+                      className="h-12 border-black"
+                    />
+                  </div>
+
+                  <div
+                    className="text-xs text-black/80 bg-gray-50 border border-black/15 rounded-lg px-4 py-3 leading-relaxed"
+                    dangerouslySetInnerHTML={{
+                      __html: `<strong>EXTRA WORK RATE:</strong> ${previewExtraWorkRateHtml}`,
                     }}
                   />
                 </div>
