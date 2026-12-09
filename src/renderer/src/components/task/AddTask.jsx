@@ -22,6 +22,7 @@ import RichTextEditor from "../fields/RichTextEditor";
 
 import { setProjectData, updateProject } from "../../store/projectSlice";
 import { setMilestonesForProject } from "../../store/milestoneSlice";
+import { checkTaskCreationRestriction } from "../../utils/taskCreationRestriction";
 
 const formatMinutesToHHMM = (minutes) => {
   if (isNaN(minutes) || minutes === null) return "00:00";
@@ -140,7 +141,11 @@ const normalizeStage = (stage) => {
   return s;
 };
 
-const AddTask = () => {
+const AddTask = ({
+  currentUserId,
+  isTaskCreationRestricted,
+  refreshUserTasks,
+}) => {
   const [taskCategory, setTaskCategory] = useState("MILESTONE");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedWbs, setSelectedWbs] = useState(null);
@@ -547,10 +552,34 @@ const AddTask = () => {
   const onSubmit = async (data) => {
     console.log("Form Data Submitted:", data);
 
-    const isOverLimit = !isOtherWbs && (existingWbsHours + totalAssignedHours > totalWbsHours);
-
     try {
       setIsSubmitting(true);
+
+      let userTasks;
+      try {
+        userTasks = await refreshUserTasks();
+      } catch (error) {
+        console.error("Failed to verify task creation restriction:", error);
+        toast.error("Unable to verify your task review status. Please try again.");
+        return;
+      }
+
+      const restriction = checkTaskCreationRestriction(
+        userTasks,
+        currentUserId,
+      );
+      if (restriction.isRestricted) {
+        const taskName =
+          restriction.blockingTask.name ||
+          restriction.blockingTask.title ||
+          "Unnamed task";
+        toast.error(
+          `Task creation is locked: "${taskName}" has been in IN REVIEW for over 24 hours. Mark it COMPLETED before adding new tasks.`,
+        );
+        return;
+      }
+
+      const isOverLimit = !isOtherWbs && (existingWbsHours + totalAssignedHours > totalWbsHours);
 
       // Create a task for each assignment
       const promises = data.assignments.map((assignment) => {
@@ -1382,7 +1411,7 @@ const AddTask = () => {
                 <div className="flex justify-center w-full pt-6 border-t border-slate-100">
                   <Button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isTaskCreationRestricted}
                     className="w-full py-3 bg-[#6bbd45]/50 hover:bg-primary/80 text-black  shadow-lg shadow-indigo-200 transition-all active:scale-95 disabled:opacity-50"
                   >
                     {isSubmitting ? "Assigning..." : "Confirm & Assign Tasks"}
