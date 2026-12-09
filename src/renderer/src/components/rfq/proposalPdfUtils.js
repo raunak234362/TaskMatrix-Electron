@@ -109,6 +109,71 @@ export const buildExtraWorkRateHtml = ({
 } = {}) =>
   `Extra work outside the original scope shall be billed at <strong>${currencySymbol}${coRateShortText}/hour</strong>.`;
 
+export const escapeHtmlText = (str) =>
+  String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+/**
+ * Resolve the linked contracting/account name from a fabricator or fetched account record.
+ * Falls back to "Whiteboard Technologies LLC" when no account name is present.
+ */
+export const resolveFabricatorAccountName = (
+  sources = [],
+  accountData = null,
+  fallback = "Whiteboard Technologies LLC",
+) => {
+  const validSources = Array.isArray(sources) ? sources.filter(Boolean) : [];
+  const accountObjects = [
+    accountData,
+    ...validSources.flatMap((src) => [
+      src?.account,
+      src?.bankAccount,
+      src?.accountInfo,
+      src?.bankAccountInfo,
+    ]),
+  ].filter((obj) => obj && typeof obj === "object" && !Array.isArray(obj));
+
+  for (const acct of accountObjects) {
+    const candidate = [
+      acct?.accountName,
+      acct?.account_name,
+      acct?.beneficiaryName,
+      acct?.accountHolderName,
+      acct?.account_holder_name,
+      acct?.name,
+      acct?.beneficiaryInfo,
+    ].find((val) => typeof val === "string" && val.trim());
+    if (candidate) return candidate.trim();
+  }
+
+  for (const src of validSources) {
+    const candidate = [
+      src?.accountName,
+      src?.account_name,
+      src?.beneficiaryName,
+    ].find((val) => typeof val === "string" && val.trim());
+    if (candidate) return candidate.trim();
+  }
+
+  return fallback;
+};
+
+/**
+ * Format the contracting party label shown in the Acceptance acknowledgement clause.
+ */
+export const formatAcceptanceAccountLabel = (accountName) => {
+  const name =
+    String(accountName || "").trim() || "Whiteboard Technologies LLC";
+  const escaped = escapeHtmlText(name);
+  if (/\("?wbt"?\)/i.test(name)) {
+    return escaped;
+  }
+  return /whiteboard|\bwbt\b/i.test(name) ? `${escaped} ("WBT")` : escaped;
+};
+
 const hasVisibleText = (html) => {
   const plain = String(html || "")
     .replace(/<[^>]+>/g, " ")
@@ -333,8 +398,10 @@ export const buildStandaloneProposalDocument = (
         .proposal-page {
           box-shadow: none !important;
           margin: 0 auto !important;
-          min-height: 296mm !important;
-          height: auto !important;
+          width: 210mm !important;
+          min-height: 297mm !important;
+          height: 297mm !important;
+          box-sizing: border-box !important;
           overflow: visible !important;
         }
         .proposal-page:first-child {
@@ -445,6 +512,17 @@ export async function generateProposalPdfFile({
         width: captureWidth,
         height: captureHeight,
         windowWidth: captureWidth,
+        onclone: (clonedDocument) => {
+          const captureStyles = clonedDocument.createElement("style");
+          captureStyles.textContent = `
+            .proposal-page table,
+            .proposal-page th,
+            .proposal-page td {
+              border-width: 0.5px !important;
+            }
+          `;
+          clonedDocument.head.appendChild(captureStyles);
+        },
       });
 
       const renderedHeightMm = (canvas.height * A4_WIDTH_MM) / canvas.width;
@@ -452,8 +530,8 @@ export async function generateProposalPdfFile({
       if (renderedHeightMm <= A4_HEIGHT_MM + 2) {
         if (addedPdfPages > 0) pdf.addPage("a4", "portrait");
         pdf.addImage(
-          canvas.toDataURL("image/jpeg", 0.92),
-          "JPEG",
+          canvas.toDataURL("image/png"),
+          "PNG",
           0,
           0,
           A4_WIDTH_MM,
@@ -489,8 +567,8 @@ export async function generateProposalPdfFile({
           const chunkHeightMm = (chunkHeight * A4_WIDTH_MM) / canvas.width;
           if (addedPdfPages > 0) pdf.addPage("a4", "portrait");
           pdf.addImage(
-            sliceCanvas.toDataURL("image/jpeg", 0.92),
-            "JPEG",
+            sliceCanvas.toDataURL("image/png"),
+            "PNG",
             0,
             0,
             A4_WIDTH_MM,

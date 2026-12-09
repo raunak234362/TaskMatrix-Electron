@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Printer, RotateCcw, Save, X, ZoomIn } from "lucide-react";
+import { Download, Loader2, Paperclip, Printer, RotateCcw, Save, X, ZoomIn } from "lucide-react";
 import RichTextEditor from "../fields/RichTextEditor";
 
 const A4_PIXEL_WIDTH = 794; // 210mm at 96dpi
@@ -17,6 +17,10 @@ export const ProposalPreviewModal = ({
   proposalHtml,
   proposalId,
   onPrint,
+  onSavePdf,
+  onAttachSavedPdf,
+  canAttachSavedPdf = false,
+  isSavingPdf = false,
 }) => {
   const [zoomMode, setZoomMode] = useState("1");
   const [fitScale, setFitScale] = useState(1);
@@ -110,6 +114,31 @@ export const ProposalPreviewModal = ({
             <Printer className="w-4 h-4" />
             Print
           </button>
+
+          <button
+            type="button"
+            onClick={onSavePdf || onPrint}
+            disabled={isSavingPdf}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-white text-black border-2 border-[#6bbd45] rounded-lg hover:bg-green-50 text-xs font-bold uppercase cursor-pointer disabled:opacity-60"
+          >
+            {isSavingPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            {isSavingPdf ? "Saving PDF..." : "Save PDF"}
+          </button>
+
+          {canAttachSavedPdf && (
+            <button
+              type="button"
+              onClick={onAttachSavedPdf}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-white text-black border border-black rounded-lg hover:bg-gray-50 text-xs font-bold uppercase cursor-pointer"
+            >
+              <Paperclip className="w-4 h-4" />
+              Attach Saved PDF
+            </button>
+          )}
 
           <button
             type="button"

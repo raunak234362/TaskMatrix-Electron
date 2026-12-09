@@ -27,11 +27,14 @@ import {
   buildBillingCycleHtml,
   buildExtraWorkRateHtml,
   buildStandaloneProposalDocument,
+  escapeHtmlText,
   estimateScopeBlockPx,
   extractScopeBlocks,
+  formatAcceptanceAccountLabel,
   formatCompactPct,
   generateProposalPdfFile,
   renderScopeBlocksHtml,
+  resolveFabricatorAccountName,
   resolveFabricatorBillingTerms,
 } from "./proposalPdfUtils";
 
@@ -50,11 +53,16 @@ const ResponseModal = ({
     });
 
   const selectedType = watch("type");
+  const selectedSubject = watch("subject");
 
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [canAttachSavedPdf, setCanAttachSavedPdf] = useState(false);
+  const savedProposalPdfInputRef = useRef(null);
   const [rfqDetails, setRfqDetails] = useState(null);
   const [fabData, setFabData] = useState(null);
+  const [fabAccountData, setFabAccountData] = useState(null);
+  const accountLookupCacheRef = useRef(new Map());
   const reduxFabricators = useSelector(
     (state) => state.fabricatorInfo?.fabricatorData || [],
   );
@@ -225,6 +233,100 @@ const ResponseModal = ({
     ].filter(Boolean);
   };
 
+  const extractAccountRecord = (res, targetAccountId) => {
+    const raw = res?.data?.data ?? res?.data ?? res;
+    if (Array.isArray(raw)) {
+      if (targetAccountId) {
+        const matched = raw.find(
+          (item) => String(item?._id || item?.id) === String(targetAccountId),
+        );
+        if (matched) return matched;
+      }
+      return raw[0] || null;
+    }
+    if (raw && typeof raw === "object" && Object.keys(raw).length > 0) {
+      return raw;
+    }
+    return null;
+  };
+
+  const fetchLinkedFabricatorAccount = async (candidates) => {
+    const valid = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
+    const inlineAccount = valid
+      .flatMap((c) => [c?.account, c?.bankAccount, c?.accountInfo, c?.bankAccountInfo])
+      .find((obj) => obj && typeof obj === "object" && !Array.isArray(obj));
+
+    const accountId =
+      valid
+        .map(
+          (c) =>
+            c?.accountId ||
+            c?.account_id ||
+            c?.bankAccountId ||
+            c?.account?._id ||
+            c?.account?.id ||
+            c?.bankAccount?._id ||
+            c?.bankAccount?.id,
+        )
+        .find(Boolean) || "";
+    const fabId =
+      valid
+        .map((c) => c?.id || c?._id || c?.fabricatorId || c?.fabricatorID)
+        .find(Boolean) || "";
+
+    if (!accountId && !fabId) {
+      return inlineAccount || null;
+    }
+
+    const lookupKey = `${accountId}::${fabId}`;
+    if (accountLookupCacheRef.current.has(lookupKey)) {
+      return accountLookupCacheRef.current.get(lookupKey);
+    }
+
+    const lookupPromise = (async () => {
+      let response = null;
+      if (accountId) {
+        try {
+          response = await Service.GetAccountById(accountId);
+        } catch (err1) {
+          console.warn("GetAccountById with accountId failed:", err1);
+        }
+      }
+      if (!response && fabId) {
+        try {
+          response = await Service.GetAccountById(fabId);
+        } catch (err2) {
+          console.warn("GetAccountById with fabId failed:", err2);
+        }
+      }
+      if (!response && accountId) {
+        try {
+          response = await Service.GetBankAccountById(accountId);
+        } catch (err3) {
+          console.warn("GetBankAccountById failed:", err3);
+        }
+      }
+      if (!response && accountId) {
+        try {
+          const allRes = await Service.GetBankAccounts();
+          const allRaw = allRes?.data?.data ?? allRes?.data ?? allRes;
+          const list = Array.isArray(allRaw) ? allRaw : [];
+          const matched = list.find(
+            (acct) => String(acct?._id || acct?.id) === String(accountId),
+          );
+          if (matched) response = { data: matched };
+        } catch (err4) {
+          console.warn("GetBankAccounts lookup failed:", err4);
+        }
+      }
+
+      return extractAccountRecord(response, accountId) || inlineAccount || null;
+    })();
+
+    accountLookupCacheRef.current.set(lookupKey, lookupPromise);
+    return lookupPromise;
+  };
+
   const resolveDefaultBillingConfig = (est, overrideFab = fabData) => {
     const terms = resolveFabricatorBillingTerms(
       getFabricatorCandidates(est, overrideFab),
@@ -242,11 +344,16 @@ const ResponseModal = ({
     items,
     overrideFab = fabData,
     overrideBilling = null,
+    overrideAccount = fabAccountData,
+    overrideSubject = null,
   ) => {
     if (!est) return "";
 
     const fabSources = getFabricatorCandidates(est, overrideFab);
     const primaryFab = fabSources[0] || null;
+    const acceptanceAccountHtml = formatAcceptanceAccountLabel(
+      resolveFabricatorAccountName(fabSources, overrideAccount),
+    );
     const {
       approvalPctText: defaultApprovalPctText,
       fabricatPctText: defaultFabricatPctText,
@@ -290,7 +397,7 @@ const ResponseModal = ({
       est.projectName || rfqDetails?.projectName || "SAMPLE PROJECT";
     const estimationNum =
       est.estimationNumber || rfqDetails?.projectNumber || "EST";
-    const proposalId = `WBT/${estimationNum}/${now.getFullYear()}/VER 1.0`;
+    const proposalId = `WBT/${estimationNum}/${now.getFullYear()}`;
 
     const currency =
       est.fabricators?.currencyType ||
@@ -354,18 +461,26 @@ const ResponseModal = ({
       .filter(Boolean)
       .join(", ");
 
+    const rawSubject =
+      overrideSubject !== null ? overrideSubject : getValues("subject");
+    const trimmedSubject = String(rawSubject || "").trim();
+    const normalizedProject = String(projectName || "").trim().toLowerCase();
+    const normalizedSubject = trimmedSubject.toLowerCase();
+    const subjectIsOnlyProject =
+      normalizedProject && normalizedSubject === normalizedProject;
+    const subjectIncludesProject =
+      normalizedProject && normalizedSubject.includes(normalizedProject);
+
     // Page 1 Header (Formal Letterhead)
     const page1HeaderHtml = `
-      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e5e7eb; padding-bottom: 10px; margin-bottom: 14px; width: 100%; box-sizing: border-box;">
-        <div style="display: flex; gap: 26px; font-size: 11px; line-height: 1.45; color: #6b7280; padding-top: 4px;">
-          <div>
-            <div>1209 Orange Street</div>
-            <div>Wilmington, DE 19801</div>
-          </div>
-          <div>
-            <div>612.605.5833</div>
-            <div style="color: #6bbd45; font-weight: 600;">www.whiteboardtec.com</div>
-          </div>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 18px; margin-bottom: 14px; width: 100%; box-sizing: border-box;">
+        <div style="display: flex; flex-direction: column; gap: 4px; font-size: 11px; line-height: 1.45; color: #6b7280; padding-top: 4px;">
+         ${
+           subjectIncludesProject && !subjectIsOnlyProject
+             ? `<div style="font-weight: 600; color: #111827; font-size: 16px;">${escapeHtmlText(trimmedSubject)}</div>`
+             : `<div>${trimmedSubject && !subjectIsOnlyProject ? escapeHtmlText(trimmedSubject) : "PROPOSAL FOR DESIGN AND DETAILING:"}</div>
+         <div style="font-weight: 600; color: #111827; font-size: 16px;">${escapeHtmlText(projectName)}</div>`
+         }
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
           <img src="${resolvedLogos.main}" alt="Whiteboard Technologies" style="height: 84px; width: auto; object-fit: contain;" />
@@ -373,13 +488,8 @@ const ResponseModal = ({
       </div>
     `;
 
-    // Running Header for Pages 2+
-    const runningHeaderHtml = `
-      <div style="font-size: 11.5px; line-height: 1.4; color: #374151; margin-bottom: 14px; text-transform: none;">
-        <div style="font-weight: 500;">${projectName}</div>
-        <div>${shortDate}</div>
-      </div>
-    `;
+    // Repeat the proposal title and logo header on continuation pages.
+    const runningHeaderHtml = page1HeaderHtml;
 
     const takeScopeChunk = (list, startIndex, maxPx) => {
       if (startIndex >= list.length) return { chunk: [], nextIndex: startIndex };
@@ -405,8 +515,8 @@ const ResponseModal = ({
       .map(
         (item) => `
       <tr>
-        <td style="border: 1px solid #d1d5db; padding: 5px 8px; font-weight: 600; color: #111827; font-size: 12px; line-height: 1.45; text-transform: none;">${item.label}</td>
-        <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: right; font-weight: 600; color: #111827; font-size: 12px; line-height: 1.45; text-transform: none;">${currencySymbol} ${item.price || "—"} ${currency}</td>
+        <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; font-weight: 600; color: #111827; font-size: 12px; line-height: 1.45; text-transform: none;">${item.label}</td>
+        <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; font-weight: 600; color: #111827; font-size: 12px; line-height: 1.45; text-transform: none;">${currencySymbol} ${item.price || "—"} ${currency}</td>
         <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; color: #374151; font-size: 12px; line-height: 1.45; text-transform: none;">${item.weeks ? `${item.weeks} weeks` : "—"}</td>
       </tr>
     `,
@@ -431,8 +541,8 @@ const ResponseModal = ({
             Page ${pageNumber} of ${totalPages}
           </div>
           <div style="position: absolute; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px;">
-            <img src="${resolvedLogos.tandS}" alt="T&amp;S" style="height: 32px; width: auto; object-fit: contain;" />
-            <img src="${resolvedLogos.aisc}" alt="AISC" style="height: 36px; width: auto; object-fit: contain;" />
+            <img src="${resolvedLogos.tandS}" alt="T&amp;S" style="height: 48px; width: auto; object-fit: contain;" />
+            <img src="${resolvedLogos.aisc}" alt="AISC" style="height: 42px; width: auto; object-fit: contain;" />
           </div>
         </div>
       </div>
@@ -441,12 +551,12 @@ const ResponseModal = ({
     const compensationScheduleHtml = `
       <!-- COMPENSATION & SCHEDULE -->
       <div class="proposal-upper" style="${sectionHeadingStyle}">COMPENSATION &amp; SCHEDULE</div>
-      <table style="width: 100%; border-collapse: collapse; margin: 5px 0 8px 0; border: 1px solid #d1d5db;">
+      <table style="width: 100%; border-collapse: collapse; margin: 18px 0 8px 0; border: 1px solid #d1d5db;">
         <thead>
           <tr style="background: #f9fafb; color: #111827; font-size: 11px; text-transform: uppercase;">
-            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: left; width: 48%; text-transform: uppercase;">Scope Items</th>
-            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: right; width: 26%; text-transform: uppercase;">Price (${currency})</th>
-            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; width: 26%; text-transform: uppercase;">Approx. Duration</th>
+            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding:5px; text-align: center; width: 48%; text-transform: uppercase;">Scope Items</th>
+            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding:5px; text-align: center; width: 26%; text-transform: uppercase;">Price (${currency})</th>
+            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding:5px; text-align: center; width: 26%; text-transform: uppercase;">Approx. Duration</th>
           </tr>
         </thead>
         <tbody>
@@ -457,9 +567,6 @@ const ResponseModal = ({
         </tbody>
       </table>
 
-      <p style="margin: 0; font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
-        If you have any questions regarding this proposal, please contact Rajeshwari at <a href="mailto:raj@whiteboardtec.com" style="color: #6bbd45; text-decoration: underline; text-transform: none;">raj@whiteboardtec.com</a> or <strong>612-605-5833</strong>. We look forward to working with <strong>${fabricatorName}</strong> on this project.
-      </p>
     `;
 
     const standardDeliverablesHtml = `
@@ -494,7 +601,7 @@ const ResponseModal = ({
 
       <!-- Subject & Proposal ID Line -->
       <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; text-transform: none;">
-        <div style="font-size: 12.5px; color: #111827;"><strong>Re: ${projectName}</strong></div>
+        <div style="font-size: 12.5px; color: #111827;"><strong>Project Name: ${projectName}</strong></div>
         <div style="font-size: 11px; color: #4b5563;">Proposal ID: ${proposalId}</div>
       </div>
 
@@ -533,11 +640,11 @@ const ResponseModal = ({
           <div class="proposal-upper" style="${sectionHeadingStyle}">SCOPE OF WORK</div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
             <div style="min-width: 0;">
-              <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Inclusions:</div>
+              <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Inclusions:</div>
               ${renderScopeBlocksHtml(inclusionItems)}
             </div>
             <div style="min-width: 0;">
-              <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Exclusions:</div>
+              <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Exclusions:</div>
               ${renderScopeBlocksHtml(exclusionItems)}
             </div>
           </div>
@@ -565,11 +672,11 @@ const ResponseModal = ({
             <div class="proposal-upper" style="${sectionHeadingStyle}">SCOPE OF WORK</div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
               <div style="min-width: 0;">
-                <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Inclusions:</div>
+                <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Inclusions:</div>
                 ${renderScopeBlocksHtml(firstInc.chunk)}
               </div>
               <div style="min-width: 0;">
-                <div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">Exclusions:</div>
+                <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Exclusions:</div>
                 ${renderScopeBlocksHtml(firstExc.chunk)}
               </div>
             </div>
@@ -599,9 +706,7 @@ const ResponseModal = ({
 
         const incHeading = startedScopeOnPage1 ? "Inclusions (cont.):" : "Inclusions:";
         const excHeading = startedScopeOnPage1 ? "Exclusions (cont.):" : "Exclusions:";
-        const sectionTitle = startedScopeOnPage1
-          ? "SCOPE OF WORK (CONTINUED)"
-          : "SCOPE OF WORK";
+        const sectionTitle = startedScopeOnPage1 ? "" : "SCOPE OF WORK";
         startedScopeOnPage1 = true;
 
         const isLastScopePage =
@@ -614,13 +719,13 @@ const ResponseModal = ({
           headerHtml: runningHeaderHtml,
           breakBefore: true,
           bodyHtml: `
-            <div class="proposal-upper" style="${sectionHeadingStyle} margin-top: 0;">${sectionTitle}</div>
+            ${sectionTitle ? `<div class="proposal-upper" style="${sectionHeadingStyle} margin-top: 0;">${sectionTitle}</div>` : ""}
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; align-items: start;">
               <div style="min-width: 0;">
-                ${nextInc.chunk.length > 0 ? `<div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">${incHeading}</div>${renderScopeBlocksHtml(nextInc.chunk)}` : ""}
+                ${nextInc.chunk.length > 0 ? `<div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">${incHeading}</div>${renderScopeBlocksHtml(nextInc.chunk)}` : ""}
               </div>
               <div style="min-width: 0;">
-                ${nextExc.chunk.length > 0 ? `<div style="font-size: 12px; font-weight: 700; color: #111827; margin-bottom: 3px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px;">${excHeading}</div>${renderScopeBlocksHtml(nextExc.chunk)}` : ""}
+                ${nextExc.chunk.length > 0 ? `<div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">${excHeading}</div>${renderScopeBlocksHtml(nextExc.chunk)}` : ""}
               </div>
             </div>
             ${canFitDeliverables ? standardDeliverablesHtml : ""}
@@ -663,6 +768,9 @@ const ResponseModal = ({
           })}
         </li>
         <li style="${termItemStyle}">
+          <strong>PURCHASE ORDERS &amp; PAYMENTS:</strong> All Purchase Orders and Payments should be made to Whiteboard Technologies LLC, 1209 Orange Street, Wilmington, DE 19801.
+        </li>
+        <li style="${termItemStyle}">
           <strong>CANCELLATION OR DELAY:</strong> If the project is canceled or delayed, the steel detailing firm will be paid for all material and labor expenditures plus a reasonable profit on all work that has been authorized by the Buyer and is complete as of the stoppage.
         </li>
         <li style="${termItemStyle}">
@@ -703,39 +811,43 @@ const ResponseModal = ({
           The delivery schedule may change if changes or revisions by customer are made during the project.
         </li>
       </ul>
+    `;
+
+    const acceptancePageBody = `
       <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; text-transform: none;">
         We look forward to working with <strong>${fabricatorName}</strong> and supporting your efforts on this job. We are confident that we can meet the challenges ahead and stand ready to partner with you in delivering an effective detailing solution.
       </p>
-
-      <!-- Signature Block -->
-      <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-top: 12px; margin-bottom: 10px; padding-top: 10px; border-top: 1px solid #e5e7eb; text-transform: none;">
-        <div style="margin-bottom: 18px;">Sincerely,</div>
-        <div style="font-weight: 700; color: #111827;">Rajeshwari Vishal Khandappanavar</div>
-        <div>President, Whiteboard Technologies LLC</div>
-      </div>
-
-      <!-- Acceptance Section -->
-      <div style="margin-bottom: 6px; text-transform: none;">
-        <div style="font-size: 16px; color: #6bbd45; font-weight: 500; margin-bottom: 8px;">Acceptance</div>
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; font-size: 12px; color: #1f2937;">
-          <div style="width: 58%;">
-            <div style="display: flex; align-items: flex-end; gap: 6px;">
-              <span>Signature:</span>
-              <span style="flex: 1; border-bottom: 1px solid #374151; height: 14px; display: inline-block;"></span>
-            </div>
-            <div style="text-align: center; padding-left: 56px; margin-top: 3px; font-size: 11px;">
-              ${clientContact} — ${fabricatorName}
-            </div>
-          </div>
-          <div style="width: 36%;">
-            <div style="display: flex; align-items: flex-end; gap: 6px;">
-              <span>Date:</span>
-              <span style="flex: 1; border-bottom: 1px solid #374151; height: 14px; display: inline-block;"></span>
-            </div>
-          </div>
+      <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
+        If you have any questions regarding this proposal, please feel free to contact Rajeshwari at your convenience by email at <a href="mailto:raj@whiteboardtec.com" style="color: #6bbd45; text-decoration: underline; text-transform: none;">raj@whiteboardtec.com</a> or by phone at <strong>612-605-5833</strong>. We'll be in touch with you to arrange a follow-up conversation on the proposal.
+      </p>
+      <div style="break-inside: avoid; page-break-inside: avoid;">
+        <!-- Signature Block -->
+        <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-bottom: 10px; padding-bottom: 10px; text-transform: none;">
+          <div style="margin-bottom: 18px;">Thank You for your consideration,</div>
+          <div style="font-weight: 700; font-size: 14px; color: #111827;">Rajeshwari Vishal Khandappanavar</div>
+          <div>President</div>
         </div>
-        <div style="font-size: 11px; line-height: 1.4; font-style: italic; color: #374151; margin-top: 6px;">
-          By signing above, the Client and Whiteboard Technologies LLC ("WBT") acknowledge that they have read, understood, and agree to the Proposal Terms and Conditions set forth above as part of the Agreement.
+        <!-- Acceptance Section -->
+        <div style="margin-bottom: 6px; text-transform: none;">
+          <div style="font-size: 16px; color: #6bbd45; font-weight: 500; margin-bottom: 8px;">Acceptance</div>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; font-size: 12px; color: #1f2937;">
+            <div style="width: 58%;">
+              <div style="display: flex; align-items: flex-end; gap: 6px;">
+                <span>Signature:</span>
+                <span style="flex: 1; border-bottom: 1px solid #374151; height: 14px; display: inline-block;"></span>
+              </div>
+              <div style="text-align: center; padding-left: 56px; margin-top: 3px; font-size: 11px;">${clientContact} — ${fabricatorName}</div>
+            </div>
+            <div style="width: 36%;">
+              <div style="display: flex; align-items: flex-end; gap: 6px;">
+                <span>Date:</span>
+                <span style="flex: 1; border-bottom: 1px solid #374151; height: 14px; display: inline-block;"></span>
+              </div>
+            </div>
+          </div>
+          <div style="font-size: 11px; line-height: 1.4; font-style: italic; color: #374151; margin-top: 6px;">
+            By signing above, the Client and ${acceptanceAccountHtml} acknowledge that they have read, understood, and agree to the Proposal Terms and Conditions set forth above as part of the Agreement.
+          </div>
         </div>
       </div>
     `;
@@ -743,6 +855,7 @@ const ResponseModal = ({
     const allPages = [
       ...frontPages,
       { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: termsPageBody },
+      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: acceptancePageBody },
     ];
 
     const totalPages = allPages.length;
@@ -782,6 +895,19 @@ const ResponseModal = ({
   };
 
   useEffect(() => {
+    let active = true;
+    const candidates = getFabricatorCandidates(selectedEstimation, fabData);
+    fetchLinkedFabricatorAccount(candidates).then((resolvedAcct) => {
+      if (active) {
+        setFabAccountData(resolvedAcct);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [fabData, selectedEstimation, rfqDetails, reduxFabricators]);
+
+  useEffect(() => {
     if (!selectedEstimation) return;
     const activeBilling = hasCustomBillingCycle
       ? {
@@ -808,10 +934,12 @@ const ResponseModal = ({
           pricingItems,
           fabData,
           activeBilling,
+          fabAccountData,
+          selectedSubject,
         ),
       );
     }
-  }, [fabData, rfqDetails, resolvedLogos]);
+  }, [fabData, fabAccountData, rfqDetails, resolvedLogos, selectedSubject]);
 
   const handleEstimationChange = async (estId) => {
     setSelectedEstimationId(estId);
@@ -867,12 +995,18 @@ const ResponseModal = ({
       });
       setHasCustomBillingCycle(false);
 
+      const activeAccount = await fetchLinkedFabricatorAccount(
+        getFabricatorCandidates(est, activeFab),
+      );
+      setFabAccountData(activeAccount);
+
       setSelectedEstimation(est);
       const nextProposalHtml = generateProposalHtml(
         est,
         pricingItems,
         activeFab,
         initialBilling,
+        activeAccount,
       );
       setProposalHtml(nextProposalHtml);
       setHasCustomProposalEdits(false);
@@ -951,6 +1085,16 @@ const ResponseModal = ({
       return;
     }
 
+    printWindow.addEventListener(
+      "afterprint",
+      () => {
+        setCanAttachSavedPdf(true);
+        toast.info("Print dialog closed. You can attach the saved PDF from the preview.");
+        printWindow.close();
+      },
+      { once: true },
+    );
+
     const standaloneDoc = buildStandaloneProposalDocument(
       proposalHtml,
       `Proposal - ${selectedEstimation?.projectName || "Print"}`,
@@ -961,7 +1105,6 @@ const ResponseModal = ({
         window.onload = () => {
           setTimeout(() => {
             window.print();
-            window.close();
           }, 500);
         };
       </script></body>`,
@@ -971,6 +1114,34 @@ const ResponseModal = ({
     printWindow.document.close();
   };
 
+  const handleAttachSavedProposalPdf = () => {
+    savedProposalPdfInputRef.current?.click();
+  };
+
+  const handleSavedProposalPdfSelected = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      toast.error("Please choose a PDF file.");
+      return;
+    }
+
+    file.isGeneratedProposal = true;
+    setFiles((prev) => [file, ...prev.filter((existing) => !existing?.isGeneratedProposal)]);
+    setCanAttachSavedPdf(false);
+    toast.success(`Attached ${file.name} to response files.`);
+  };
+
+  const createCurrentProposalPdf = () =>
+    generateProposalPdfFile({
+      html: proposalHtml,
+      estimationNumber:
+        selectedEstimation?.estimationNumber || rfqDetails?.projectNumber || "EST",
+      projectName:
+        selectedEstimation?.projectName || rfqDetails?.projectName || "Project",
+    });
+
   const handleGenerateAndAttachPdf = async () => {
     if (!proposalHtml || isGeneratingPdf) return;
     if (selectedEstimationId && String(billingCycleValues.coPerHourPrice ?? "").trim() === "") {
@@ -979,17 +1150,7 @@ const ResponseModal = ({
     }
     try {
       setIsGeneratingPdf(true);
-      const pdfFile = await generateProposalPdfFile({
-        html: proposalHtml,
-        estimationNumber:
-          selectedEstimation?.estimationNumber ||
-          rfqDetails?.projectNumber ||
-          "EST",
-        projectName:
-          selectedEstimation?.projectName ||
-          rfqDetails?.projectName ||
-          "Project",
-      });
+      const pdfFile = await createCurrentProposalPdf();
       setFiles((prev) => [
         pdfFile,
         ...prev.filter((file) => !file?.isGeneratedProposal),
@@ -1012,6 +1173,21 @@ const ResponseModal = ({
     let success = false;
     try {
       setLoading(true);
+      let submissionFiles = files;
+
+      if (selectedEstimationId && proposalHtml) {
+        setIsGeneratingPdf(true);
+        try {
+          const pdfFile = await createCurrentProposalPdf();
+          submissionFiles = [
+            pdfFile,
+            ...files.filter((file) => !file?.isGeneratedProposal),
+          ];
+          setFiles(submissionFiles);
+        } finally {
+          setIsGeneratingPdf(false);
+        }
+      }
 
       const userId = sessionStorage.getItem("userId") || ""; // assuming userId stored in session
       const userRole = sessionStorage.getItem("userRole")?.toLowerCase() || "";
@@ -1021,14 +1197,25 @@ const ResponseModal = ({
         rfqId,
         userId,
         parentResponseId: data.parentResponseId || "",
-        files,
+        files: submissionFiles,
       };
       console.log(payload);
 
       // Convert to FormData
+      const rawSubject = String(payload.subject || "").trim();
+      const resolvedProjectName = String(
+        selectedEstimation?.projectName || rfqDetails?.projectName || "",
+      ).trim();
+      const fullSubject =
+        resolvedProjectName &&
+        rawSubject &&
+        !rawSubject.toLowerCase().includes(resolvedProjectName.toLowerCase())
+          ? `${rawSubject}${/[:\-–—]$/.test(rawSubject) ? " " : " - "}${resolvedProjectName}`
+          : rawSubject || resolvedProjectName;
+
       const formData = new FormData();
       formData.append("rfqId", payload.rfqId);
-      formData.append("subject", payload.subject || "");
+      formData.append("subject", fullSubject);
       formData.append("description", payload.description);
       formData.append("status", "OPEN");
       formData.append("wbtStatus", "OPEN");
@@ -1048,8 +1235,8 @@ const ResponseModal = ({
       );
       formData.append("PageNumbers", payload.PageNumbers || "");
 
-      if (files.length > 0) {
-        files.forEach((file) => formData.append("files", file));
+      if (submissionFiles.length > 0) {
+        submissionFiles.forEach((file) => formData.append("files", file));
       }
 
       const fabricatorName = rfqDetails?.fabricator?.fabName || rfqDetails?.sender?.fabricator?.fabName || rfqDetails?.fabricatorName || "";
@@ -1060,6 +1247,8 @@ const ResponseModal = ({
       setFiles([]);
       setSelectedEstimationId("");
       setSelectedEstimation(null);
+      setFabAccountData(null);
+      accountLookupCacheRef.current.clear();
       setProposalHtml("");
       setHasCustomProposalEdits(false);
       setBillingCycleMode("both");
@@ -1087,6 +1276,9 @@ const ResponseModal = ({
     }
   };
 
+  const activeProjectName = String(
+    selectedEstimation?.projectName || rfqDetails?.projectName || "",
+  ).trim();
   const activeProposalId = getProposalId(selectedEstimation);
   const attachedProposalFile = files.find((f) => f?.isGeneratedProposal);
   const activeFabSources = selectedEstimation
@@ -1138,7 +1330,70 @@ const ResponseModal = ({
 
         <div className="overflow-y-auto flex-1 p-8 custom-scrollbar">
           <form className="space-y-10" onSubmit={handleSubmit(onSubmit)}>
-            
+            {/* Response Details Section */}
+            <section className="space-y-6">
+              <div className="flex items-center gap-4 border-b border-black pb-4">
+                <div className="w-1.5 h-6 bg-[#6bbd45] rounded-full" />
+                <h3 className="text-lg text-black uppercase">Response Details</h3>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs text-black uppercase">
+                  Subject *
+                </label>
+                <Controller
+                  name="subject"
+                  control={control}
+                  rules={{ required: "Subject is required" }}
+                  render={({ field }) => (
+                    <div className="flex items-center w-full h-14 border border-black rounded-md bg-white px-3 gap-2 focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-offset-2 transition duration-200">
+                      <input
+                        type="text"
+                        {...field}
+                        value={field.value || ""}
+                        placeholder={
+                          activeProjectName
+                            ? "Write prefix before project name (e.g. PROPOSAL FOR DESIGN AND DETAILING:)"
+                            : "Enter subject..."
+                        }
+                        className="flex-1 min-w-0 bg-transparent text-sm text-gray-700 placeholder-gray-400 focus:outline-none"
+                      />
+                      {activeProjectName && (
+                        <span className="shrink-0 px-3 py-1 rounded bg-gray-100 border border-gray-300 text-xs font-semibold text-black uppercase whitespace-nowrap">
+                          {activeProjectName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs text-black uppercase">
+                  Type
+                </label>
+                <Controller
+                  name="type"
+                  control={control}
+                  defaultValue=""
+                  render={({ field }) => (
+                    <Select
+                      name="type"
+                      options={[
+                        { label: "SELECT TYPE", value: "" },
+                        { label: "MTO", value: "MTO" },
+                        { label: "DETAILING", value: "DETAILING" },
+                      ]}
+                      value={field.value}
+                      onChange={(_, val) => field.onChange(val)}
+                      placeholder="Select Type"
+                      className="border border-black rounded-lg h-14 bg-white"
+                    />
+                  )}
+                />
+              </div>
+            </section>
+
             {/* Proposal Selection Section */}
             <section className="space-y-6">
               <div className="flex items-center gap-4 border-b border-black pb-4">
@@ -1187,8 +1442,9 @@ const ResponseModal = ({
                       </p>
                     ) : (
                       <p className="text-xs text-gray-600">
-                        Preview or edit the 4-page proposal, then click{" "}
-                        <strong>Generate &amp; Attach as PDF</strong> before submitting.
+                        Preview or edit the proposal, then click{" "}
+                        <strong>Generate &amp; Attach as PDF</strong>. The latest preview is also
+                        attached automatically when you submit.
                       </p>
                     )}
                   </div>
@@ -1436,49 +1692,7 @@ const ResponseModal = ({
                 <div className="w-1.5 h-6 bg-[#6bbd45] rounded-full" />
                 <h3 className="text-lg text-black uppercase">Message Content</h3>
               </div>
-              
-              <div className="space-y-2">
-                <label className="block text-xs text-black uppercase">
-                  Subject *
-                </label>
-                <Controller
-                  name="subject"
-                  control={control}
-                  rules={{ required: "Subject is required" }}
-                  render={({ field }) => (
-                    <Input
-                      type="text"
-                      {...field}
-                      value={field.value || ""}
-                      className="h-14 border-black"
-                    />
-                  )}
-                />
-              </div>
-  <div className="md:col-span-2 space-y-2">
-                  <label className="block text-xs text-black uppercase">
-                    Type
-                  </label>
-                  <Controller
-                    name="type"
-                    control={control}
-                    defaultValue=""
-                    render={({ field }) => (
-                      <Select
-                        name="type"
-                        options={[
-                          { label: "SELECT TYPE", value: "" },
-                          { label: "MTO", value: "MTO" },
-                          { label: "DETAILING", value: "DETAILING" }
-                        ]}
-                        value={field.value}
-                        onChange={(_, val) => field.onChange(val)}
-                        placeholder="Select Type"
-                        className="border border-black rounded-lg h-14 bg-white"
-                      />
-                    )}
-                  />
-                </div>
+
               <div className="space-y-2">
                 <label className="block text-xs text-black uppercase">
                   Message *
@@ -1615,6 +1829,17 @@ const ResponseModal = ({
         proposalHtml={proposalHtml}
         proposalId={activeProposalId}
         onPrint={handlePrint}
+        onSavePdf={handlePrint}
+        onAttachSavedPdf={handleAttachSavedProposalPdf}
+        canAttachSavedPdf={canAttachSavedPdf}
+      />
+
+      <input
+        ref={savedProposalPdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="hidden"
+        onChange={handleSavedProposalPdfSelected}
       />
 
       <ProposalEditorModal

@@ -486,8 +486,8 @@ const PublicProposalPage = () => {
               ) : previewUrl && previewType.includes('pdf') ? (
                 <iframe
                   title="Proposal document preview"
-                  src={previewUrl}
-                  className="h-[70vh] w-full"
+                  src={`${previewUrl}#view=FitH`}
+                  className="block h-[80dvh] min-h-[360px] w-full border-0"
                 />
               ) : previewUrl && previewType.startsWith('image/') ? (
                 <div className="flex max-h-[75vh] justify-center overflow-auto bg-slate-100 p-4">

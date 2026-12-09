@@ -18,6 +18,7 @@ import { toast } from 'react-toastify'
 import CoordinationDrawings from '../coordinationDrawings/CoordinationDrawings'
 import WorkProgressReport from '../wpr/WorkProgressReport'
 import GetTaskByID from '../../task/GetTaskByID'
+import { getProjectWorkedSeconds } from '../../../utils/projectWorkedHours'
 
 import ProjectHeader from './ProjectHeader'
 import ProjectSidebar from './ProjectSidebar'
@@ -202,10 +203,7 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
           return acc
         }
         const stage = (task.Stage || '').toUpperCase().trim()
-        const taskSecs = (task.workingHourTask || []).reduce(
-          (tSum, entry) => tSum + (entry.duration_seconds || 0),
-          0
-        )
+        const taskSecs = getProjectWorkedSeconds(task)
 
         if (stage === 'IFA' || stage === 'RE-IFA') {
           acc.ifa.secs += taskSecs
@@ -346,10 +344,7 @@ const GetProjectById = ({ id, onClose, onProjectUpdated }) => {
 
       const typeKey = normaliseWbsType(task.wbsType)
       if (totals[typeKey] !== undefined) {
-        const taskSeconds = (task.workingHourTask || []).reduce(
-          (s, w) => s + (w.duration_seconds || 0),
-          0
-        )
+        const taskSeconds = getProjectWorkedSeconds(task)
         totals[typeKey].logged += taskSeconds
 
         const allocSeconds = parseAllocSecsLocal(task.allocationLog?.allocatedHours)

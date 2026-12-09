@@ -45,7 +45,7 @@ const ProjectPrimaryWbsOverview = ({ wbsCategoryTotals }) => {
     <div className="mt-12">
       <div className="pb-3 border-b border-gray-200 flex items-center gap-2 mb-6">
         <h4 className="text-sm font-semibold uppercase tracking-normal text-black">
-          Primary WBS &mdash; Logged &amp; Allocated Time
+          Primary WBS &mdash; Project &amp; Allocated Time
         </h4>
       </div>
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
@@ -62,7 +62,7 @@ const ProjectPrimaryWbsOverview = ({ wbsCategoryTotals }) => {
                 className={`px-2.5 py-1 rounded-none ${cat.bg} border border-[#6bbd45]/20 flex justify-between items-center text-sm shadow-none`}
               >
                 <span className="font-semibold text-black uppercase tracking-normal">
-                  W:
+                  P:
                 </span>
                 <span className={`font-semibold ${cat.color}`}>
                   {wbsCategoryTotals[cat.key]?.logged > 0

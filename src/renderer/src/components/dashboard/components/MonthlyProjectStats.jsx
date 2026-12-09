@@ -67,7 +67,7 @@ const MonthlyProjectStats = ({
               
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] sm:text-[11px] text-black/50 uppercase tracking-widest">
-                  Work Done:
+                  Project Time:
                 </span>
                 <span className="text-sm sm:text-base font-bold text-black">
                   {formatSeconds(team.totalSeconds)}

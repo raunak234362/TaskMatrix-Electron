@@ -9,6 +9,28 @@ const FILTER_TABS = [
   { key: 'pending', label: 'Pending / Not Started', dotClass: 'bg-gray-300' }
 ]
 
+const STAGE_DEFINITIONS = [
+  { key: 'IFA', label: 'IFA', weightKey: 'IFA', weightGroup: 'IFA / RIFA' },
+  { key: 'RIFA', label: 'RIFA', weightKey: 'IFA', weightGroup: 'IFA / RIFA' },
+  { key: 'IFC', label: 'IFC', weightKey: 'IFC', weightGroup: 'IFC / RIFC' },
+  { key: 'RIFC', label: 'RIFC', weightKey: 'IFC', weightGroup: 'IFC / RIFC' },
+  { key: 'COR', label: 'COR', weightKey: 'COR', weightGroup: null }
+]
+
+const getDetailedStageKey = (stage) => {
+  const normalized = String(stage || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .replace(/^RE/, 'R')
+  if (normalized.includes('RIFA')) return 'RIFA'
+  if (normalized.includes('RIFC')) return 'RIFC'
+  if (normalized.startsWith('IFA')) return 'IFA'
+  if (normalized.startsWith('IFC')) return 'IFC'
+  if (normalized.startsWith('CO') || normalized.includes('CHANGEORDER')) return 'COR'
+  return 'OTHER'
+}
+
 const ProjectOverallProgressCard = ({
   milestones = [],
   submittalData = [],
@@ -22,6 +44,8 @@ const ProjectOverallProgressCard = ({
   const [selectedRfiId, setSelectedRfiId] = useState(null)
   const [isHoveringBar, setIsHoveringBar] = useState(false)
   const [activeFilter, setActiveFilter] = useState(null)
+  const [isStageBreakdownOpen, setIsStageBreakdownOpen] = useState(false)
+  const [expandedStageKey, setExpandedStageKey] = useState(null)
 
   const summary = useMemo(
     () =>
@@ -34,11 +58,10 @@ const ProjectOverallProgressCard = ({
   )
 
   const toggleFilter = (filterKey) => {
-    setActiveFilter((prev) => {
-      const next = prev === filterKey ? null : filterKey
-      if (next) setIsHoveringBar(false)
-      return next
-    })
+    setActiveFilter((prev) => (prev === filterKey ? null : filterKey))
+    setIsStageBreakdownOpen(true)
+    setExpandedStageKey(null)
+    setIsHoveringBar(false)
   }
 
   const getCountForFilter = (filterKey) => {
@@ -53,6 +76,74 @@ const ProjectOverallProgressCard = ({
     if (activeFilter === 'pending') return summary.pendingMilestones
     return []
   }, [activeFilter, summary])
+  const milestonesToDisplay = activeFilter ? filteredMilestones : summary.allMilestones
+  const stageMilestoneGroups = useMemo(() => {
+    const groups = STAGE_DEFINITIONS.map((definition) => {
+      const allStageMilestones = summary.allMilestones.filter(
+        (milestone) => getDetailedStageKey(milestone.stage) === definition.key
+      )
+      const groupSummary = summary.stageBreakdown.find(
+        (stage) => stage.key === definition.weightKey
+      )
+      const corSummary = summary.stageBreakdown.find((stage) => stage.key === 'COR')
+      const progress =
+        allStageMilestones.length > 0
+          ? Math.round(
+              allStageMilestones.reduce((sum, milestone) => sum + milestone.percentage, 0) /
+                allStageMilestones.length
+            )
+          : definition.key === 'COR'
+            ? corSummary?.progress || 0
+            : 0
+
+      return {
+        ...definition,
+        progress,
+        count: allStageMilestones.length || (definition.key === 'COR' ? corSummary?.count || 0 : 0),
+        weight: groupSummary?.weight || 0,
+        milestones: milestonesToDisplay.filter(
+          (milestone) => getDetailedStageKey(milestone.stage) === definition.key
+        )
+      }
+    })
+
+    if (
+      summary.allMilestones.some((milestone) => getDetailedStageKey(milestone.stage) === 'OTHER')
+    ) {
+      const otherMilestones = summary.allMilestones.filter(
+        (milestone) => getDetailedStageKey(milestone.stage) === 'OTHER'
+      )
+      groups.push({
+        key: 'OTHER',
+        label: 'Other',
+        weightGroup: 'Included with IFA / RIFA',
+        weight: summary.stageWeights.IFA,
+        progress: Math.round(
+          otherMilestones.reduce((sum, milestone) => sum + milestone.percentage, 0) /
+            otherMilestones.length
+        ),
+        count: otherMilestones.length,
+        milestones: milestonesToDisplay.filter(
+          (milestone) => getDetailedStageKey(milestone.stage) === 'OTHER'
+        )
+      })
+    }
+
+    return groups
+  }, [milestonesToDisplay, summary])
+
+  const openStageBreakdown = () => {
+    setActiveFilter(null)
+    setIsStageBreakdownOpen(true)
+    setExpandedStageKey(null)
+    setIsHoveringBar(false)
+  }
+
+  const closeStageBreakdown = () => {
+    setActiveFilter(null)
+    setIsStageBreakdownOpen(false)
+    setExpandedStageKey(null)
+  }
 
   const getRfiLabel = (rfi, index) => {
     const code = rfi.serialNo || rfi.rfiNo || rfi.rfiNumber || rfi.code
@@ -114,7 +205,7 @@ const ProjectOverallProgressCard = ({
         </div>
       </div>
 
-      {/* Single Progress Bar with Hover Summary & Clickable Status Details */}
+      {/* Overall Progress Bar with Hover Summary and Clickable Stage Breakdown */}
       <div
         className="mt-4 relative"
         onMouseEnter={() => setIsHoveringBar(true)}
@@ -130,30 +221,26 @@ const ProjectOverallProgressCard = ({
           {completedWidth > 0 && (
             <button
               type="button"
-              onClick={() => toggleFilter('completed')}
+              onClick={openStageBreakdown}
               className="h-full bg-[#6BBD45] hover:brightness-95 transition-all duration-300 focus:outline-none"
               style={{ width: `${completedWidth}%` }}
-              aria-label={`Completed: ${summary.completedCount} of ${summary.totalCount}`}
+              aria-label={`View stage progress. Overall progress: ${summary.overallPercent}%`}
             />
           )}
           {inProgressWidth > 0 && (
             <button
               type="button"
-              onClick={() => toggleFilter('in_progress')}
+              onClick={openStageBreakdown}
               className="h-full bg-amber-400 hover:brightness-95 transition-all duration-300 focus:outline-none"
               style={{ width: `${inProgressWidth}%` }}
-              aria-label={`In Progress: ${summary.inProgressCount} of ${summary.totalCount}`}
+              aria-label={`View stage progress. Overall progress: ${summary.overallPercent}%`}
             />
           )}
           <button
             type="button"
-            onClick={() => {
-              if (summary.pendingCount > 0) toggleFilter('pending')
-              else if (summary.inProgressCount > 0) toggleFilter('in_progress')
-              else toggleFilter('completed')
-            }}
+            onClick={openStageBreakdown}
             className="flex-1 h-full bg-transparent focus:outline-none"
-            aria-label={`Pending / Not Started: ${summary.pendingCount} of ${summary.totalCount}`}
+            aria-label={`View stage progress. Overall progress: ${summary.overallPercent}%`}
           />
         </div>
 
@@ -198,15 +285,15 @@ const ProjectOverallProgressCard = ({
                 </div>
               </div>
               <p className="mt-1.5 text-[10px] font-medium uppercase tracking-wide text-gray-500">
-                Click any status value or bar segment to view individual milestone completion
+                Click the progress bar to view each stage and its milestone progress
               </p>
             </div>
           </div>
         )}
       </div>
 
-      {/* Expanded Milestone Breakdown Drawer on Click */}
-      {activeFilter && (
+      {/* Expanded Stage Breakdown on Click */}
+      {isStageBreakdownOpen && (
         <div className="mt-4 bg-slate-50 border border-gray-200 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -217,7 +304,7 @@ const ProjectOverallProgressCard = ({
                   <button
                     key={tab.key}
                     type="button"
-                    onClick={() => setActiveFilter(tab.key)}
+                    onClick={() => toggleFilter(tab.key)}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold uppercase tracking-wide border transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-black text-white border-black'
@@ -233,71 +320,137 @@ const ProjectOverallProgressCard = ({
 
             <button
               type="button"
-              onClick={() => setActiveFilter(null)}
+              onClick={closeStageBreakdown}
               className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-gray-600 hover:text-black border border-transparent hover:border-gray-300"
-              aria-label="Close milestone breakdown"
+              aria-label="Close stage breakdown"
             >
               <X className="w-3.5 h-3.5" />
               Close
             </button>
           </div>
 
-          {filteredMilestones.length === 0 ? (
-            <p className="text-xs font-medium text-gray-500 uppercase tracking-wide py-2">
-              No milestones in this status.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {filteredMilestones.map((ms, idx) => (
-                <div
-                  key={ms.id || idx}
-                  className="bg-white border border-gray-200 p-3 flex flex-col gap-2"
+          <div className="space-y-4">
+            {stageMilestoneGroups.map((stage) => (
+              <section key={stage.key} className="bg-white border border-gray-200 p-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedStageKey((prev) => (prev === stage.key ? null : stage.key))
+                  }
+                  aria-expanded={expandedStageKey === stage.key}
+                  aria-controls={`stage-milestones-${stage.key}`}
+                  aria-label={`${stage.label}: ${stage.progress}% complete, ${stage.count} items. ${
+                    expandedStageKey === stage.key ? 'Hide' : 'Show'
+                  } milestones`}
+                  className="w-full text-left"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-gray-900 truncate" title={ms.name}>
-                        {ms.name}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase text-gray-500">
-                        <span className="px-1.5 py-0.5 bg-gray-100 border border-gray-200 text-gray-700">
-                          {ms.stage}
-                        </span>
-                        {ms.totalTasksCount > 0 && (
-                          <span>
-                            {ms.completedTasksCount} / {ms.totalTasksCount} Tasks Done
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                  <span className="mb-2 flex items-center justify-between gap-3">
+                    <span className="text-xs font-bold uppercase tracking-wide text-gray-900">
+                      {stage.label}
+                      <span className="ml-2 text-[10px] font-semibold text-gray-500">
+                        {stage.key === 'COR'
+                          ? `(${stage.weight}% of overall)`
+                          : stage.weightGroup
+                            ? `(part of ${stage.weight}% ${stage.weightGroup} weight)`
+                            : '(included with IFA / RIFA)'}
+                      </span>
+                    </span>
+                    <span className="text-right shrink-0">
+                      <span className="text-xs font-extrabold text-black tabular-nums">
+                        {stage.progress}% Complete
+                      </span>
+                      <span className="ml-2 text-[10px] font-semibold uppercase text-gray-500">
+                        {stage.count} {stage.count === 1 ? 'Item' : 'Items'}
+                      </span>
+                    </span>
+                  </span>
 
-                    <div className="text-right shrink-0">
-                      <div className="text-xs font-extrabold text-black tabular-nums">
-                        {ms.percentage}% Completed
-                      </div>
-                      {ms.remainingPercentage > 0 && (
-                        <div className="text-[10px] font-semibold text-gray-500 tabular-nums">
-                          {ms.remainingPercentage}% Remaining
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="w-full h-2 bg-gray-200 overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-300 ${
-                        ms.isCompleted
+                  <span
+                    className="block w-full h-2.5 bg-gray-200 overflow-hidden"
+                    aria-hidden="true"
+                  >
+                    <span
+                      className={`block h-full transition-all duration-300 ${
+                        stage.progress >= 100
                           ? 'bg-[#6BBD45]'
-                          : ms.percentage > 0
+                          : stage.progress > 0
                             ? 'bg-amber-400'
                             : 'bg-gray-300'
                       }`}
-                      style={{ width: `${ms.percentage}%` }}
+                      style={{ width: `${stage.progress}%` }}
                     />
-                  </div>
+                  </span>
+                </button>
+
+                <div id={`stage-milestones-${stage.key}`} hidden={expandedStageKey !== stage.key}>
+                  {expandedStageKey === stage.key &&
+                    (stage.milestones.length === 0 ? (
+                      <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-gray-500">
+                        {stage.key === 'COR' && stage.count > 0
+                          ? `Progress includes ${stage.count} change orders; no linked milestones.`
+                          : activeFilter
+                            ? `No ${activeFilter.replace('_', ' ')} milestones in this stage.`
+                            : 'No linked milestones in this stage.'}
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 mt-3">
+                        {stage.milestones.map((ms, idx) => (
+                          <div
+                            key={ms.id || idx}
+                            className="bg-white border border-gray-200 p-3 flex flex-col gap-2"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div
+                                  className="text-xs font-bold text-gray-900 truncate"
+                                  title={ms.name}
+                                >
+                                  {ms.name}
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase text-gray-500">
+                                  <span className="px-1.5 py-0.5 bg-gray-100 border border-gray-200 text-gray-700">
+                                    {ms.stage}
+                                  </span>
+                                  {ms.totalTasksCount > 0 && (
+                                    <span>
+                                      {ms.completedTasksCount} / {ms.totalTasksCount} Tasks Done
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                <div className="text-xs font-extrabold text-black tabular-nums">
+                                  {ms.percentage}% Completed
+                                </div>
+                                {ms.remainingPercentage > 0 && (
+                                  <div className="text-[10px] font-semibold text-gray-500 tabular-nums">
+                                    {ms.remainingPercentage}% Remaining
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="w-full h-2 bg-gray-200 overflow-hidden">
+                              <div
+                                className={`h-full transition-all duration-300 ${
+                                  ms.isCompleted
+                                    ? 'bg-[#6BBD45]'
+                                    : ms.percentage > 0
+                                      ? 'bg-amber-400'
+                                      : 'bg-gray-300'
+                                }`}
+                                style={{ width: `${ms.percentage}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
                 </div>
-              ))}
-            </div>
-          )}
+              </section>
+            ))}
+          </div>
         </div>
       )}
 

@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 const api = {
   getOSUser: () => ipcRenderer.invoke('get-os-user'),
   exportInvoicePdf: (options) => ipcRenderer.invoke('export-invoice-pdf', options),
+  saveProposalPdf: (options) => ipcRenderer.invoke('save-proposal-pdf', options),
   showNotification: (notification) => ipcRenderer.invoke('show-notification', notification),
   getVersions: () => ({
     electron: process.versions.electron,

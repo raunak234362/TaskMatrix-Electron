@@ -9,6 +9,7 @@ import GetProjectById from "../project/projects/GetProjectById";
 import MonthlyProjectStats from "./components/MonthlyProjectStats";
 import ProjectListModal from "./components/ProjectListModal";
 import { Button } from "../ui/button";
+import { getProjectWorkedSeconds } from "../../utils/projectWorkedHours";
 import {
   MONTHS_SHORT,
   buildYearMonthDateRange,
@@ -185,11 +186,7 @@ const ProjectDashboard = () => {
         const workedSeconds = projectTasks.reduce((sum, task) => {
           const st = String(task?.status || "").trim().toLowerCase();
           if (st === "wrong_allocation" || st === "absent") return sum;
-          const taskSeconds = (task.workingHourTask || []).reduce(
-            (tSum, wht) => tSum + (Number(wht?.duration_seconds) || 0),
-            0,
-          );
-          return sum + taskSeconds;
+          return sum + getProjectWorkedSeconds(task);
         }, 0);
 
         const estimatedHours = Number(project.estimatedHours) || 0;
