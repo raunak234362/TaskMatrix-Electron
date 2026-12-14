@@ -195,25 +195,22 @@ const Selftask = () => {
   return (
     <div className="h-full w-full flex flex-col min-h-0 bg-gray-50/40 p-4">
       {/* Top Header & Navigation Sub-Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3 bg-white p-3 rounded-xl shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl">
         <div>
-          <h1 className="text-lg font-bold uppercase tracking-tight text-gray-800 flex items-center gap-2">
+          <h1 className="text-base sm:text-lg font-medium uppercase tracking-normal text-black flex items-center gap-2">
             <ClipboardList className="w-5 h-5 text-green-600" />
             Self Assigned Tasks
           </h1>
-          <p className="text-xs text-gray-500">
-            Create, manage, and monitor your personal tasks
-          </p>
         </div>
 
         {/* Action Buttons / Navigation */}
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => setActiveTab('addTask')}
-            className={`px-4 py-1.5 border text-xs font-bold uppercase tracking-tight rounded-lg shadow-2xs inline-flex items-center gap-1.5 transition cursor-pointer ${
+            className={`px-4 py-1.5 text-sm font-medium uppercase tracking-normal rounded-lg inline-flex items-center gap-1.5 transition cursor-pointer ${
               activeTab === 'addTask'
-                ? 'bg-green-600 text-white border-green-700'
-                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                ? 'bg-primary/50 text-black border-2 border-primary hover:bg-gray-50'
+                : 'bg-primary/10 text-black border-2 border-primary hover:bg-gray-50'
             }`}
           >
             <Plus className="w-4 h-4" />
@@ -222,10 +219,10 @@ const Selftask = () => {
 
           <button
             onClick={() => setActiveTab('myTasks')}
-            className={`px-4 py-1.5 border text-xs font-bold uppercase tracking-tight rounded-lg shadow-2xs inline-flex items-center gap-1.5 transition cursor-pointer ${
+            className={`px-4 py-1.5 text-sm font-medium uppercase tracking-normal rounded-lg inline-flex items-center gap-1.5 transition cursor-pointer ${
               activeTab === 'myTasks'
-                ? 'bg-green-600 text-white border-green-700'
-                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                ? 'bg-primary/50 text-black border-2 border-primary hover:bg-gray-50'
+                : 'bg-primary/15 text-black border-2 border-primary hover:bg-gray-50'
             }`}
           >
             <ClipboardList className="w-4 h-4" />
@@ -234,10 +231,10 @@ const Selftask = () => {
 
           <button
             onClick={() => setActiveTab('allTasks')}
-            className={`px-4 py-1.5 border text-xs font-bold uppercase tracking-tight rounded-lg shadow-2xs inline-flex items-center gap-1.5 transition cursor-pointer ${
+            className={`px-4 py-1.5 text-sm font-medium uppercase tracking-normal rounded-lg inline-flex items-center gap-1.5 transition cursor-pointer ${
               activeTab === 'allTasks'
-                ? 'bg-green-600 text-white border-green-700'
-                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                ? 'bg-primary/50 text-black border-2 border-primary hover:bg-gray-50'
+                : 'bg-primary/15 text-black border-2 border-primary hover:bg-gray-50'
             }`}
           >
             <ClipboardList className="w-4 h-4" />
@@ -246,10 +243,10 @@ const Selftask = () => {
 
           <button
             onClick={() => setActiveTab('notCompleted')}
-            className={`px-4 py-1.5 border text-xs font-bold uppercase tracking-tight rounded-lg shadow-2xs inline-flex items-center gap-1.5 transition cursor-pointer ${
+            className={`px-4 py-1.5 text-sm font-medium uppercase tracking-normal rounded-lg inline-flex items-center gap-1.5 transition cursor-pointer ${
               activeTab === 'notCompleted'
-                ? 'bg-green-600 text-white border-green-700'
-                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                ? 'bg-primary/50 text-black border-2 border-primary hover:bg-gray-50'
+                : 'bg-primary/15 text-black border-2 border-primary hover:bg-gray-50'
             }`}
           >
             <Clock className="w-4 h-4" />
