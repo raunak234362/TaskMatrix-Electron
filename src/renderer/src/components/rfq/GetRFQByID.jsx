@@ -46,7 +46,8 @@ const GetRFQByID = ({ id, onClose, onDelete }) => {
     const [newStatus, setNewStatus] = useState("");
     const [statusReason, setStatusReason] = useState("");
     const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
-    const [showDescription, setShowDescription] = useState(false);
+    const [showDescription, setShowDescription] = useState(true);
+    const [showFullDescription, setShowFullDescription] = useState(false);
     const [activeTab, setActiveTab] = useState(
         sessionStorage.getItem("userRole") === "ESTIMATOR" || sessionStorage.getItem("userRole") === "ESTIMATION_HEAD"
             ? "cdSent"
@@ -756,18 +757,38 @@ const GetRFQByID = ({ id, onClose, onDelete }) => {
                             {/* Description */}
                             <div className="space-y-2">
                                 <button
-                                    onClick={() => setShowDescription((prev) => !prev)}
+                                    onClick={() => {
+                                        setShowDescription((prev) => !prev);
+                                        setShowFullDescription(false);
+                                    }}
                                     className="text-sm font-bold text-black uppercase tracking-wider hover:underline transition-colors flex items-center gap-1"
                                 >
                                     {showDescription ? 'Hide Description' : 'Show Description'}
                                 </button>
                                 {showDescription && (
-                                    <div
-                                        className="text-black bg-white p-4 rounded-xl border border-black prose prose-sm max-w-none text-sm font-medium break-words overflow-hidden"
-                                        dangerouslySetInnerHTML={{
-                                            __html: rfq?.description || "No description provided",
-                                        }}
-                                    />
+                                    (() => {
+                                        const description = rfq?.description || "No description provided";
+                                        const preview = truncateWords(description, 20);
+                                        const hasMore = preview.split(/\s+/).length > 20;
+
+                                        return (
+                                            <div className="text-black bg-white p-4 rounded-xl border border-black prose prose-sm max-w-none text-sm font-medium break-words overflow-hidden">
+                                                {showFullDescription || !hasMore ? (
+                                                    <div dangerouslySetInnerHTML={{ __html: description }} />
+                                                ) : (
+                                                    <p>{preview}</p>
+                                                )}
+                                                {hasMore && (
+                                                    <button
+                                                        onClick={() => setShowFullDescription((prev) => !prev)}
+                                                        className="text-sm font-bold text-black uppercase tracking-wider hover:underline"
+                                                    >
+                                                        {showFullDescription ? "Show less" : "Show more"}
+                                                    </button>
+                                                )}
+                                            </div>
+                                        );
+                                    })()
                                 )}
                             </div>
 

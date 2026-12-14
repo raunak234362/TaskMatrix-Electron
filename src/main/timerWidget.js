@@ -14,7 +14,6 @@ import { BrowserWindow, ipcMain, screen, app } from 'electron'
 import { join } from 'path'
 import { readFileSync, existsSync } from 'fs'
 import { writeFile } from 'fs/promises'
-import { is } from '@electron-toolkit/utils'
 
 // ─── Position persistence ───────────────────────────────────────────────────
 
@@ -135,17 +134,20 @@ function createTimerWidget() {
     }
   })
 
-  // Keep widget above normal windows (e.g. Tekla) without breaking DWM hardware scanout
-  timerWindow.setAlwaysOnTop(true, 'floating')
-  // macOS: visible on every Space, including full-screen spaces
-  timerWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    // In dev mode load the widget HTML from the resources folder via file://
-    timerWindow.loadFile(join(__dirname, '../../resources/timer-widget.html'))
+  if (process.platform === 'win32') {
+    timerWindow.setAlwaysOnTop(true)
   } else {
-    timerWindow.loadFile(join(__dirname, '../../resources/timer-widget.html'))
+    // Keep the widget above normal windows without using the screen-saver level.
+    timerWindow.setAlwaysOnTop(true, 'floating')
+    timerWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   }
+
+  const widgetHtmlPath = app.isPackaged
+    ? join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'timer-widget.html')
+    : join(app.getAppPath(), 'resources', 'timer-widget.html')
+  timerWindow.loadFile(widgetHtmlPath).catch((error) => {
+    console.error(`Failed to load timer widget from ${widgetHtmlPath}:`, error)
+  })
 
   timerWindow.webContents.once('did-finish-load', () => {
     widgetReady = true
