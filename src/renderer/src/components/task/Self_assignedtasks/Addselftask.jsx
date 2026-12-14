@@ -2,15 +2,11 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { useForm, Controller } from 'react-hook-form'
 import { toast } from 'react-toastify'
 import { useSelector } from 'react-redux'
+import ReactSelect from 'react-select'
 import {
-  ClipboardList,
-  CalendarDays,
-  Flag,
   Users,
-  Tag,
   RotateCcw,
   Save,
-  ArrowLeft,
   UserCheck,
   CheckCircle2,
   AlertCircle
@@ -19,10 +15,10 @@ import {
 import SelfTaskService from '../../../api/services/selftask.service'
 
 const PRIORITY_OPTIONS = [
-  { value: 1, label: 'Low', badge: 'bg-emerald-50 text-emerald-700 border-emerald-300' },
-  { value: 2, label: 'Medium', badge: 'bg-blue-50 text-blue-700 border-blue-300' },
-  { value: 3, label: 'High', badge: 'bg-amber-50 text-amber-700 border-amber-300' },
-  { value: 4, label: 'Critical', badge: 'bg-rose-50 text-rose-700 border-rose-300' }
+  { value: 1, label: 'Low' },
+  { value: 2, label: 'Medium' },
+  { value: 3, label: 'High' },
+  { value: 4, label: 'Critical' }
 ]
 
 const QUICK_CATEGORIES = [
@@ -40,6 +36,108 @@ const QUICK_CATEGORIES = [
   'Documentation',
   'Testing',
 ]
+
+const dropdownStyles = {
+  control: (base, state) => ({
+    ...base,
+    minHeight: '42px',
+    backgroundColor: '#ffffff',
+    borderColor: state.isFocused ? '#6bbd45' : '#000000',
+    borderWidth: '1px',
+    borderRadius: '0px',
+    boxShadow: state.isFocused ? '0 0 0 2px rgba(107, 189, 69, 0.25)' : 'none',
+    fontSize: '0.875rem',
+    fontWeight: 400,
+    letterSpacing: 'normal',
+    color: '#000000',
+    cursor: 'pointer',
+    '&:hover': {
+      borderColor: state.isFocused ? '#6bbd45' : '#000000'
+    }
+  }),
+  valueContainer: (base) => ({
+    ...base,
+    padding: '2px 10px'
+  }),
+  input: (base) => ({
+    ...base,
+    color: '#000000',
+    fontSize: '0.875rem',
+    fontWeight: 400,
+    letterSpacing: 'normal'
+  }),
+  singleValue: (base) => ({
+    ...base,
+    color: '#000000',
+    fontSize: '0.875rem',
+    fontWeight: 400,
+    letterSpacing: 'normal'
+  }),
+  placeholder: (base) => ({
+    ...base,
+    color: '#9ca3af',
+    fontSize: '0.875rem',
+    fontWeight: 400,
+    letterSpacing: 'normal'
+  }),
+  multiValue: (base) => ({
+    ...base,
+    backgroundColor: '#f4f9f0',
+    border: '1px solid #6bbd45',
+    borderRadius: '0px'
+  }),
+  multiValueLabel: (base) => ({
+    ...base,
+    color: '#000000',
+    fontSize: '0.8125rem',
+    fontWeight: 400,
+    letterSpacing: 'normal'
+  }),
+  multiValueRemove: (base) => ({
+    ...base,
+    color: '#000000',
+    '&:hover': {
+      backgroundColor: '#fee2e2',
+      color: '#dc2626'
+    }
+  }),
+  indicatorSeparator: () => ({
+    display: 'none'
+  }),
+  dropdownIndicator: (base) => ({
+    ...base,
+    color: '#000000',
+    '&:hover': {
+      color: '#000000'
+    }
+  }),
+  menuPortal: (base) => ({
+    ...base,
+    zIndex: 99999
+  }),
+  menu: (base) => ({
+    ...base,
+    borderRadius: '0px',
+    border: '1px solid #000000',
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)'
+  }),
+  option: (base, state) => ({
+    ...base,
+    fontSize: '0.875rem',
+    fontWeight: 400,
+    letterSpacing: 'normal',
+    color: '#000000',
+    backgroundColor: state.isSelected
+      ? '#d5e7c3'
+      : state.isFocused
+        ? '#f4f9f0'
+        : '#ffffff',
+    cursor: 'pointer',
+    '&:active': {
+      backgroundColor: '#d5e7c3'
+    }
+  })
+}
 
 const normalizeAccessValue = (value) =>
   String(value || '').toLowerCase().trim().replace(/[\s-]+/g, '_')
@@ -158,7 +256,6 @@ const AddSelfTask = ({ onCancel, onSuccess }) => {
     }
   })
 
-  const watchedPriority = watch('priority')
   const watchedCategoryTag = watch('categoryTag')
   const selectedUserId = watch('user_id')
   const selectedAssignee = assignableStaff.find((staff) =>
@@ -179,6 +276,25 @@ const AddSelfTask = ({ onCancel, onSuccess }) => {
           : resolvedTeam
         : resolvedTeam,
     [canAssignToOtherUser, selectedAssignee, resolvedTeam]
+  )
+
+  const assignOptions = useMemo(
+    () => [
+      { label: `Myself (${currentUserName})`, value: '' },
+      ...assignableStaff.map((staff) => {
+        const id = staff.id ?? staff._id ?? staff.userId ?? staff.user_id
+        const name =
+          `${staff.firstName || ''} ${staff.lastName || ''}`.trim() ||
+          staff.username ||
+          'Unnamed User'
+        const roleLabel = staff.role || staff.designation
+        return {
+          label: roleLabel ? `${name} (${roleLabel})` : name,
+          value: String(id)
+        }
+      })
+    ],
+    [assignableStaff, currentUserName]
   )
 
   // Keep form values in sync with fetched user details
@@ -283,71 +399,88 @@ const AddSelfTask = ({ onCancel, onSuccess }) => {
   }
 
   const inputBaseClass =
-    'w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-600 transition'
-  const labelClass = 'block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5'
-  const errorClass = 'text-xs text-red-500 font-medium mt-1 flex items-center gap-1'
+    'w-full px-3.5 py-2.5 bg-white border border-black text-sm font-normal text-black tracking-normal placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#6bbd45]/25 focus:border-[#6bbd45] transition'
+  const labelClass = 'block text-sm font-medium text-black tracking-normal mb-1.5'
+  const errorClass = 'text-xs text-rose-600 font-normal tracking-normal mt-1.5 flex items-center gap-1'
+
+  const handleReset = () => {
+    reset({
+      name: '',
+      description: '',
+      priority: 2,
+      start_date: todayDate,
+      teamId: canAssignToOtherUser ? '' : resolvedTeam?.id || '',
+      categoryTag: '',
+      user_id: canAssignToOtherUser ? '' : currentUserId
+    })
+  }
 
   return (
-    <div className="w-full mx-auto py-2 px-1">
-      <div className="bg-white border border-gray-200 rounded-xl shadow-xs overflow-hidden">
-        {/* Form Header */}
-        
-
+    <div className="w-full mx-auto">
+      <div className="bg-white border border-black/15 overflow-hidden">
         {/* User Details & Team Context Banner */}
-        <div className="px-6 py-3 bg-gray-50/80 border-b border-gray-200 text-xs flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-4 flex-wrap">
-            <div className="flex items-center gap-1.5 text-gray-700">
-              <UserCheck className="w-4 h-4 text-green-600" />
-              <span className="font-bold text-gray-500 uppercase tracking-wider text-[11px]">
-                Assigned To:
-              </span>
-              <span className="font-semibold text-gray-900 bg-white px-2 py-0.5 rounded-md border border-gray-200">
+        <div className="px-6 sm:px-8 py-3 bg-[#f4f9f0]/70 border-b border-black/10 text-sm text-black tracking-normal flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-6 flex-wrap">
+            <div className="flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-[#6bbd45] shrink-0" />
+              <span className="font-medium text-black">Assigned To:</span>
+              <span className="font-normal text-black">
                 {assignedUserName} ({selectedAssignee?.role || currentUserRole})
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 text-gray-700">
-              <Users className="w-4 h-4 text-blue-600" />
-              <span className="font-bold text-gray-500 uppercase tracking-wider text-[11px]">
-                Team:
-              </span>
-              <span className="font-semibold text-gray-900 bg-white px-2 py-0.5 rounded-md border border-gray-200">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#6bbd45] shrink-0" />
+              <span className="font-medium text-black">Team:</span>
+              <span className="font-normal text-black">
                 {assignedTeam?.name || 'No team assigned'}
               </span>
             </div>
           </div>
 
-          <div className="text-[11px] text-gray-500 flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5 text-green-600" />
-            {canAssignToOtherUser && selectedUserId ? 'Assigned to selected user' : 'Auto-linked to your profile'}
+          <div className="flex items-center gap-1.5 text-sm font-normal text-black">
+            <CheckCircle2 className="w-4 h-4 text-[#6bbd45] shrink-0" />
+            <span>
+              {canAssignToOtherUser && selectedUserId
+                ? 'Assigned to selected user'
+                : 'Auto-linked to your profile'}
+            </span>
           </div>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-6">
+        <form onSubmit={handleSubmit(onSubmit)} className="p-6 sm:p-8 space-y-6">
+          {/* Section Header */}
+          <div className="flex items-center gap-3 border-b border-black/10 pb-3">
+            <div className="w-1.5 h-6 bg-[#6bbd45] rounded-full" />
+            <h3 className="text-base font-medium text-black tracking-normal">
+              Task Details
+            </h3>
+          </div>
+
+          {/* Assign To */}
           {canAssignToOtherUser ? (
             <div>
-              <label className={labelClass}>
-                Assign To <span className="font-normal normal-case text-gray-500">(optional — defaults to you)</span>
-              </label>
-              <select
-                className={inputBaseClass}
-                {...register('user_id')}
-              >
-                <option value="">Myself ({currentUserName})</option>
-                {assignableStaff.map((staff) => {
-                  const id = staff.id ?? staff._id ?? staff.userId ?? staff.user_id
-                  const name =
-                    `${staff.firstName || ''} ${staff.lastName || ''}`.trim() ||
-                    staff.username ||
-                    'Unnamed User'
+              <label className={labelClass}>Assign To</label>
+              <Controller
+                name="user_id"
+                control={control}
+                render={({ field }) => {
+                  const selectedOption =
+                    assignOptions.find((opt) => String(opt.value) === String(field.value || '')) ||
+                    assignOptions[0]
                   return (
-                    <option key={id} value={id}>
-                      {name} ({staff.role || staff.designation})
-                    </option>
+                    <ReactSelect
+                      options={assignOptions}
+                      value={selectedOption}
+                      onChange={(opt) => field.onChange(opt ? opt.value : '')}
+                      placeholder="Select user"
+                      styles={dropdownStyles}
+                      menuPortalTarget={typeof document !== 'undefined' ? document.body : null}
+                      classNamePrefix="react-select"
+                    />
                   )
-                })}
-              </select>
+                }}
+              />
             </div>
           ) : (
             <input type="hidden" {...register('user_id')} />
@@ -356,19 +489,17 @@ const AddSelfTask = ({ onCancel, onSuccess }) => {
           {/* Task Name */}
           <div>
             <label className={labelClass}>
-              Task Name <span className="text-red-500">*</span>
+              Task Name <span className="text-rose-500">*</span>
             </label>
-            <div className="relative">
-              <input
-                type="text"
-                placeholder="e.g. Prepare architectural shop drawings for Phase 1..."
-                className={inputBaseClass}
-                {...register('name', {
-                  required: 'Task name is required',
-                  validate: (v) => v.trim().length > 0 || 'Task name cannot be empty'
-                })}
-              />
-            </div>
+            <input
+              type="text"
+              placeholder="Enter task name"
+              className={inputBaseClass}
+              {...register('name', {
+                required: 'Task name is required',
+                validate: (v) => v.trim().length > 0 || 'Task name cannot be empty'
+              })}
+            />
             {errors.name && (
               <p className={errorClass}>
                 <AlertCircle className="w-3.5 h-3.5" />
@@ -377,127 +508,58 @@ const AddSelfTask = ({ onCancel, onSuccess }) => {
             )}
           </div>
 
-          {/* Description */}
+          {/* Task Description */}
           <div>
-            <label className={labelClass}>
-              Task Description
-            </label>
+            <label className={labelClass}>Task Description</label>
             <textarea
               rows={4}
-              placeholder="Provide complete details, scope, instructions, or deliverables for this task..."
+              placeholder="Enter task description"
               className={`${inputBaseClass} resize-y min-h-[100px]`}
               {...register('description')}
             />
           </div>
 
-          {/* Two-Column Grid: Category & Priority */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Category Tag */}
+          {/* Priority & Start Date */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Priority Dropdown */}
             <div>
               <label className={labelClass}>
-                <span className="inline-flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-green-600" />
-                  Category Tag <span className="text-red-500">*</span>
-                </span>
+                Priority <span className="text-rose-500">*</span>
               </label>
-              <input
-                type="text"
-                placeholder="Select suggestions or enter categories separated by commas..."
-                className={inputBaseClass}
-                {...register('categoryTag', {
-                  required: 'Category is required',
-                  validate: (v) => v.trim().length > 0 || 'Category cannot be empty'
-                })}
-              />
-              {errors.categoryTag && (
-                <p className={errorClass}>
-                  <AlertCircle className="w-3.5 h-3.5" />
-                  {errors.categoryTag.message}
-                </p>
-              )}
-
-              {/* Quick Suggestion Chips */}
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-gray-400 font-medium">Suggestions:</span>
-                {QUICK_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => handleQuickCategory(cat)}
-                    aria-pressed={selectedCategories.includes(cat)}
-                    className={`px-2 py-0.5 text-[11px] rounded-md border transition cursor-pointer ${
-                      selectedCategories.includes(cat)
-                        ? 'bg-green-100 text-green-800 border-green-300 font-semibold'
-                        : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Priority */}
-            <div>
-              <label className={labelClass}>
-                <span className="inline-flex items-center gap-1.5">
-                  <Flag className="w-3.5 h-3.5 text-green-600" />
-                  Priority <span className="text-red-500">*</span>
-                </span>
-              </label>
-
               <Controller
                 name="priority"
                 control={control}
                 rules={{ required: 'Priority is required' }}
-                render={({ field }) => (
-                  <div className="grid grid-cols-4 gap-2">
-                    {PRIORITY_OPTIONS.map((opt) => {
-                      const isSelected = Number(field.value) === opt.value
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => field.onChange(opt.value)}
-                          className={`py-2 px-2 rounded-lg border text-xs font-bold uppercase transition flex flex-col items-center justify-center gap-1 cursor-pointer ${
-                            isSelected
-                              ? `${opt.badge} shadow-xs ring-2 ring-green-600/30`
-                              : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Flag
-                            className={`w-3.5 h-3.5 ${
-                              opt.value === 1
-                                ? 'text-emerald-600'
-                                : opt.value === 2
-                                  ? 'text-blue-600'
-                                  : opt.value === 3
-                                    ? 'text-amber-600'
-                                    : 'text-rose-600'
-                            }`}
-                          />
-                          <span>{opt.label}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              />
-              <p className="text-[11px] text-gray-400 mt-1.5">
-                Standard priority scale (Low: 1, Medium: 2, High: 3, Critical: 4)
-              </p>
-            </div>
-          </div>
+                render={({ field }) => {
+                  const selectedOption =
+                    PRIORITY_OPTIONS.find((opt) => Number(opt.value) === Number(field.value)) || null
 
-          {/* Start Date */}
-          <div className="grid grid-cols-1 gap-5">
+                  return (
+                    <ReactSelect
+                      isSearchable={false}
+                      options={PRIORITY_OPTIONS}
+                      value={selectedOption}
+                      onChange={(opt) => field.onChange(opt ? Number(opt.value) : 2)}
+                      placeholder="Select priority"
+                      styles={dropdownStyles}
+                      menuPortalTarget={typeof document !== 'undefined' ? document.body : null}
+                      classNamePrefix="react-select"
+                    />
+                  )
+                }}
+              />
+              {errors.priority && (
+                <p className={errorClass}>
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  {errors.priority.message}
+                </p>
+              )}
+            </div>
+
             {/* Start Date */}
             <div>
               <label className={labelClass}>
-                <span className="inline-flex items-center gap-1.5">
-                  <CalendarDays className="w-3.5 h-3.5 text-green-600" />
-                  Start Date <span className="text-red-500">*</span>
-                </span>
+                Start Date <span className="text-rose-500">*</span>
               </label>
               <input
                 type="date"
@@ -514,44 +576,78 @@ const AddSelfTask = ({ onCancel, onSuccess }) => {
                 </p>
               )}
             </div>
+          </div>
 
+          {/* Category Tag (Writable + Clickable Suggestions) */}
+          <div>
+            <label className={labelClass}>
+              Category Tag <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              placeholder="Enter categories or select from below"
+              className={inputBaseClass}
+              {...register('categoryTag', {
+                required: 'Category is required',
+                validate: (v) => v.trim().length > 0 || 'Category cannot be empty'
+              })}
+            />
+            {errors.categoryTag && (
+              <p className={errorClass}>
+                <AlertCircle className="w-3.5 h-3.5" />
+                {errors.categoryTag.message}
+              </p>
+            )}
+
+            <div className="mt-2.5 p-3 bg-gray-50/70 border border-black/15">
+              <div className="flex flex-wrap items-center gap-2">
+                {QUICK_CATEGORIES.map((cat) => {
+                  const isSelected = selectedCategories.includes(cat)
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => handleQuickCategory(cat)}
+                      aria-pressed={isSelected}
+                      className={`px-3 py-1 text-sm tracking-normal border transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#d5e7c3] text-black border-[#6bbd45] font-medium'
+                          : 'bg-white text-black border-black/25 font-normal hover:bg-[#f4f9f0] hover:border-[#6bbd45]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
           </div>
 
           {/* Actions Bar */}
-          <div className="pt-4 border-t border-gray-200 flex flex-wrap items-center justify-end gap-3">
+          <div className="pt-2 flex flex-wrap items-center justify-end gap-3">
             <button
               type="button"
-              onClick={() => {
-                reset({
-                  name: '',
-                  description: '',
-                  priority: 2,
-                  start_date: todayDate,
-                  teamId: resolvedTeam?.id || '',
-                  categoryTag: '',
-                  user_id: currentUserId
-                })
-              }}
+              onClick={handleReset}
               disabled={isSubmitting}
-              className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-bold uppercase tracking-wider text-gray-700 bg-white hover:bg-gray-50 transition flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              className="px-5 py-2 border border-black text-sm font-medium tracking-normal text-black bg-white hover:bg-gray-50 transition flex items-center gap-2 disabled:opacity-50 cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-4 h-4" />
               Reset
             </button>
 
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold uppercase tracking-wider shadow-sm transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="px-6 py-2 bg-[#6bbd45] hover:bg-[#5aa838] text-white text-sm font-medium tracking-normal transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {isSubmitting ? (
                 <>
-                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  Creating Task...
+                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  Creating...
                 </>
               ) : (
                 <>
-                  <Save className="w-3.5 h-3.5" />
+                  <Save className="w-4 h-4" />
                   Create Self Task
                 </>
               )}

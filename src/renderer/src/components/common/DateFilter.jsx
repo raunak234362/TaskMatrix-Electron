@@ -1,11 +1,14 @@
 /* eslint-disable react/prop-types */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Filter, ChevronDown } from "lucide-react";
 
-const DateFilter = ({ dateFilter: propDateFilter, filter, setDateFilter: propSetDateFilter, onChange }) => {
+const DateFilter = ({ dateFilter: propDateFilter, filter, setDateFilter: propSetDateFilter, onChange, align = "auto" }) => {
     const dateFilter = propDateFilter || filter || { type: 'all', year: new Date().getFullYear(), month: new Date().getMonth() };
     const setDateFilter = propSetDateFilter || onChange || (() => {});
     const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+    const [alignRight, setAlignRight] = useState(align === "right");
+    const containerRef = useRef(null);
+    const dropdownRef = useRef(null);
 
     const months = [
         "January",
@@ -34,8 +37,35 @@ const DateFilter = ({ dateFilter: propDateFilter, filter, setDateFilter: propSet
         }
     }, [showFilterDropdown, dateFilter]);
 
+    // Keep dropdown inside the viewport horizontally
+    useLayoutEffect(() => {
+        if (!showFilterDropdown) return;
+
+        const updateAlignment = () => {
+            if (align === "right") {
+                setAlignRight(true);
+                return;
+            }
+            if (align === "left") {
+                setAlignRight(false);
+                return;
+            }
+            const containerRect = containerRef.current?.getBoundingClientRect();
+            const dropdownWidth = dropdownRef.current?.offsetWidth || 288;
+            if (!containerRect) return;
+
+            const overflowsRight = containerRect.left + dropdownWidth > window.innerWidth - 12;
+            const fitsOnLeft = containerRect.right - dropdownWidth >= 12;
+            setAlignRight(overflowsRight && fitsOnLeft);
+        };
+
+        updateAlignment();
+        window.addEventListener("resize", updateAlignment);
+        return () => window.removeEventListener("resize", updateAlignment);
+    }, [showFilterDropdown, align]);
+
     return (
-        <div className="relative z-50">
+        <div ref={containerRef} className="relative z-50">
             <button
                 className="flex items-center gap-2 px-4 py-2 text-xs bg-green-50 text-black font-bold rounded-none border-2 border-gray-200 hover:border-black transition-all uppercase tracking-widest cursor-pointer"
                 onClick={() => setShowFilterDropdown((prev) => !prev)}
@@ -60,7 +90,8 @@ const DateFilter = ({ dateFilter: propDateFilter, filter, setDateFilter: propSet
 
             {showFilterDropdown && (
                 <div
-                    className="absolute left-0 mt-2 w-72 bg-white rounded-none shadow-lg border-2 border-black z-50"
+                    ref={dropdownRef}
+                    className={`absolute ${alignRight ? "right-0" : "left-0"} mt-2 w-72 max-w-[calc(100vw-2rem)] bg-white rounded-none shadow-lg border-2 border-black z-50`}
                     onClick={(e) => e.stopPropagation()} // ✅ prevent auto-close on inside click
                     onMouseDown={(e) => e.stopPropagation()}
                     onTouchStart={(e) => e.stopPropagation()}

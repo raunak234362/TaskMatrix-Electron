@@ -294,17 +294,17 @@ const AllActiveTask = () => {
   }
 
   return (
-    <div className="p-4 bg-white rounded-none border border-green-600 min-h-screen">
+    <div className="p-4 bg-white rounded-none min-h-screen">
       <div className="mb-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold uppercase tracking-wider text-black">Active Tasks</h1>
+            <h1 className="text-xl font-bold uppercase tracking-normal text-black">Active Tasks</h1>
             <span className="text-xs font-bold text-black border border-green-300 px-3 py-1 rounded-none bg-green-50 shadow-sm">
               {filteredTasks.length} Active {filteredTasks.length === 1 ? 'Task' : 'Tasks'}
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <DateFilter dateFilter={dateFilter} setDateFilter={setDateFilter} />
+            <DateFilter dateFilter={dateFilter} setDateFilter={setDateFilter} align="right" />
           </div>
         </div>
       </div>
