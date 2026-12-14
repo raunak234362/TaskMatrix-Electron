@@ -53,7 +53,7 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
   // Derive status parameter for API request
   const activeStatusParam = useMemo(() => {
     if (showAwarded) return 'AWARDED_SUBMITTED'
-    if (statusFilter && statusFilter !== 'ALL' && statusFilter !== 'All Statuses') return statusFilter
+    if (statusFilter && statusFilter !== 'ALL' && statusFilter !== 'All Status' && statusFilter !== 'All Statuses') return statusFilter
     return undefined
   }, [showAwarded, statusFilter])
 
@@ -258,9 +258,11 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
       cell: ({ row }) => (
         <div className="flex flex-col">
           <span className="font-semibold text-gray-900">{row.original.projectName}</span>
-          <span className="text-[10px] text-primary font-semibold uppercase tracking-widest mt-0.5">
-            RFQ #{row.original.projectNumber || 'N/A'}
-          </span>
+          {row.original.projectNumber && (
+            <span className="text-[10px] text-primary font-semibold uppercase tracking-widest mt-0.5">
+              RFQ #{row.original.projectNumber}
+            </span>
+          )}
         </div>
       )
     },
@@ -335,9 +337,11 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
         return (
           <div className="flex flex-col">
             <span className="text-sm font-semibold text-gray-700">{name}</span>
-            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
-              {sender?.userType || 'N/A'}
-            </span>
+            {sender?.userType && (
+              <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                {sender.userType}
+              </span>
+            )}
           </div>
         )
       }
@@ -436,7 +440,7 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
   )
 
   const STATUS_FILTER_OPTIONS = [
-    { label: 'All Statuses', value: 'ALL' },
+    { label: 'All Status', value: 'ALL' },
     { label: 'In Review / Received', value: 'IN_REVIEW_RECEIVED' },
     { label: 'Awarded / Submitted', value: 'AWARDED_SUBMITTED' },
     { label: 'Sent', value: 'SENT' },
@@ -488,12 +492,12 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
     <div className="bg-[#fcfdfc] min-h-[600px] animate-in fade-in duration-700">
       {/* Premium Header Controls */}
       <div className="mb-10 flex flex-col gap-6">
-        <div className="flex flex-wrap items-center justify-between gap-6">
+        <div className="flex flex-wrap items-center justify-start gap-4">
           {/* Search Bar */}
           <div className="relative group max-w-xl flex-1 min-w-[300px]">
             <div className="absolute -inset-1 bg-linear-to-r from-green-100 to-emerald-100 rounded-xl blur-sm opacity-25 group-hover:opacity-40 transition-all duration-1000"></div>
-            <div className="relative bg-white border border-gray-100 rounded-xl p-1 flex items-center shadow-sm hover:border-green-200 transition-colors">
-              <Search className="ml-3 w-5 h-5 text-gray-400" />
+            <div className="relative bg-white border border-gray-100 rounded-xl px-3 h-10 flex items-center shadow-sm hover:border-green-200 transition-colors">
+              <Search className="w-4 h-4 text-gray-400 shrink-0" />
               <input
                 type="text"
                 value={searchQuery}
@@ -502,7 +506,7 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
                   setCurrentPage(1)
                 }}
                 placeholder="Search RFQs by project name or number..."
-                className="flex-1 px-4 py-2 bg-transparent text-gray-800 placeholder-gray-400 focus:outline-none font-medium"
+                className="flex-1 min-w-0 px-3 h-full bg-transparent text-sm text-gray-800 placeholder-gray-400 focus:outline-none font-medium"
               />
               {searchQuery && (
                 <button
@@ -510,7 +514,7 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
                     setSearchQuery('')
                     setCurrentPage(1)
                   }}
-                  className="p-1 px-3 text-gray-300 hover:text-gray-500 transition-colors"
+                  className="p-1 text-gray-300 hover:text-gray-500 transition-colors"
                 >
                   <X size={16} />
                 </button>
@@ -524,7 +528,7 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
               <select
                 value={statusFilter}
                 onChange={(e) => handleStatusFilterChange(e.target.value)}
-                className="appearance-none bg-white border-2 border-gray-200 rounded-lg px-4 py-2 pr-9 text-sm font-bold text-gray-700 uppercase tracking-tight shadow-sm hover:border-green-400 focus:outline-none focus:border-green-500 transition-all duration-200 cursor-pointer"
+                className="h-10 appearance-none bg-white border-2 border-gray-200 rounded-lg px-4 pr-9 text-sm font-bold text-gray-700 uppercase tracking-tight shadow-sm hover:border-green-400 focus:outline-none focus:border-green-500 transition-all duration-200 cursor-pointer"
                 style={{ minWidth: 160 }}
               >
                 {STATUS_FILTER_OPTIONS.map((opt) => (
