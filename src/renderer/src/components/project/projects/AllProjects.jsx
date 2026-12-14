@@ -7,6 +7,7 @@ import { Search, FileText, ChevronDown, Loader2 } from "lucide-react";
 import Service from "../../../api/Service";
 import DateFilter from "../../common/DateFilter";
 import { matchesDateFilter } from "../../../utils/dateFilter";
+import { getProjectWorkedSeconds } from "../../../utils/projectWorkedHours";
 import RenderFiles from "../../common/RenderFiles";
 
 const GetProjectById = React.lazy(() =>
@@ -279,7 +280,7 @@ const AllProjects = ({ statusFilter: statusFilterProp, setStatusFilter: setStatu
   // --- Filter Logic ---
   const filteredProjects = useMemo(() => {
     return projectList.map(project => {
-      // Calculate worked hours for this project
+      // Calculate project hours for this project
       const projectTasks = tasks.filter(t => {
         const taskProjectId = t.project?.id || t.project_id || (typeof t.project === 'string' ? t.project : null);
         return taskProjectId === project.id;
@@ -290,10 +291,7 @@ const AllProjects = ({ statusFilter: statusFilterProp, setStatusFilter: setStatu
           return total;
         }
 
-        const taskWorked = (task.workingHourTask || []).reduce(
-          (acc, wh) => acc + (Number(wh.duration_seconds) || 0),
-          0
-        ) / 3600;
+        const taskWorked = getProjectWorkedSeconds(task) / 3600;
         return total + taskWorked;
       }, 0);
 
@@ -363,7 +361,7 @@ const AllProjects = ({ statusFilter: statusFilterProp, setStatusFilter: setStatu
     },
     {
       id: "workedHours",
-      header: "Worked Hours",
+      header: "Project Hours",
       cell: ({ row }) => {
         const worked = row.original.workedHours || 0;
         const hours = Math.floor(worked);

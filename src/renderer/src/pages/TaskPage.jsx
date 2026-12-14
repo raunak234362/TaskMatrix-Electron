@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 // import { useSelector } from "react-redux";
 import AllTasks from '../components/task/AllTasks'
@@ -7,8 +7,10 @@ import AllActiveTask from '../components/task/AllActiveTask'
 import PendingTrainings from '../components/training/PendingTrainings'
 import MyTrainings from '../components/training/MyTrainings'
 import TrainingReport from '../components/training/TrainingReport'
-import { ChevronDown } from 'lucide-react'
+import { AlertCircle, ChevronDown } from 'lucide-react'
 import SelfassignedTask from '../components/task/Self_assignedtasks/SelftaskPage'
+import Service from '../api/Service'
+import { checkTaskCreationRestriction } from '../utils/taskCreationRestriction'
 
 const TaskPage = () => {
   const normalizeAccessValue = (value) =>
@@ -54,6 +56,64 @@ const TaskPage = () => {
         'hr recruiter',
       ].includes(designation))
 
+  const currentUserId = sessionStorage.getItem('userId')
+  const [userTasks, setUserTasks] = useState([])
+  const [isLoadingUserTasks, setIsLoadingUserTasks] = useState(true)
+  const [userTasksError, setUserTasksError] = useState(false)
+
+  const refreshUserTasks = useCallback(async () => {
+    try {
+      setIsLoadingUserTasks(true)
+      if (!currentUserId) {
+        throw new Error('Unable to identify the signed-in user.')
+      }
+
+      const response = await Service.GetMyTask()
+      const taskData = [
+        response,
+        response?.data,
+        response?.tasks,
+        response?.data?.data,
+        response?.data?.tasks
+      ].find(Array.isArray)
+
+      if (!taskData) {
+        throw new Error('The task list could not be verified.')
+      }
+
+      setUserTasks(taskData)
+      setUserTasksError(false)
+      return taskData
+    } catch (error) {
+      setUserTasksError(true)
+      throw error
+    } finally {
+      setIsLoadingUserTasks(false)
+    }
+  }, [currentUserId])
+
+  useEffect(() => {
+    if (!canAddTask) return undefined
+
+    const loadUserTasks = () => {
+      refreshUserTasks().catch((error) =>
+        console.error('Failed to check task creation restriction:', error)
+      )
+    }
+
+    loadUserTasks()
+    window.addEventListener('task-updated', loadUserTasks)
+    return () => window.removeEventListener('task-updated', loadUserTasks)
+  }, [canAddTask, refreshUserTasks])
+
+  const taskCreationRestriction = checkTaskCreationRestriction(userTasks, currentUserId)
+  const isAddTaskDisabled =
+    isLoadingUserTasks || userTasksError || taskCreationRestriction.isRestricted
+  const restrictionTaskName =
+    taskCreationRestriction.blockingTask?.name ||
+    taskCreationRestriction.blockingTask?.title ||
+    'Unnamed task'
+
   const [isTrainingDropdownOpen, setIsTrainingDropdownOpen] = useState(false)
   const [activeTab, setActiveTab] = useState(
     userRole === 'connection_designer_engineer' ||
@@ -91,11 +151,21 @@ const TaskPage = () => {
         {canAddTask ? (
           <button
             onClick={() => setActiveTab('addTask')}
+            disabled={isAddTaskDisabled}
+            title={
+              isLoadingUserTasks
+                ? 'Checking your task review status'
+                : userTasksError
+                  ? 'Unable to verify your task review status'
+                  : taskCreationRestriction.isRestricted
+                    ? 'Complete your overdue IN REVIEW task before adding new tasks'
+                    : undefined
+            }
             className={`px-6 py-1.5 border-2 rounded-none text-sm font-bold uppercase tracking-tight shadow-sm inline-flex items-center justify-center transition-all cursor-pointer ${
               activeTab === 'addTask'
                 ? 'bg-green-200 text-black border-green-700/80'
                 : 'bg-green-50 text-black border-green-700/80 hover:bg-green-100'
-            }`}
+            } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             Add Task
           </button>
@@ -166,6 +236,41 @@ const TaskPage = () => {
         </div>
       </div>
 
+      {canAddTask && (taskCreationRestriction.isRestricted || userTasksError) && (
+        <div
+          role="alert"
+          className="mx-3 mt-2 flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          {taskCreationRestriction.isRestricted ? (
+            <p>
+              Task creation is locked because <strong>{restrictionTaskName}</strong> has been in{' '}
+              <strong>IN REVIEW</strong> for over 24 hours since its last working session ended at{' '}
+              <strong>{taskCreationRestriction.lastEndTime.toLocaleString()}</strong>{' '}
+              ({taskCreationRestriction.overdueFormatted}). Mark the task COMPLETED before adding
+              new tasks.
+            </p>
+          ) : (
+            <div className="flex flex-1 items-center justify-between gap-3">
+              <p>
+                Task creation is unavailable because your task review status could not be verified.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  refreshUserTasks().catch((error) =>
+                    console.error('Failed to check task creation restriction:', error)
+                  )
+                }
+                className="shrink-0 font-semibold underline"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex-1 min-h-0 bg-white p-2 rounded-b-2xl overflow-y-auto">
         {activeTab === 'activeTask' && (
           <div>
@@ -179,7 +284,11 @@ const TaskPage = () => {
         )}
         {canAddTask && activeTab === 'addTask' && (
           <div>
-            <AddTask />
+            <AddTask
+              currentUserId={currentUserId}
+              isTaskCreationRestricted={taskCreationRestriction.isRestricted}
+              refreshUserTasks={refreshUserTasks}
+            />
           </div>
         )}
         {canCreateSelfTask && activeTab === 'selfTask' && (

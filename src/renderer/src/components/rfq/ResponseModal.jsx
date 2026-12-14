@@ -1,9 +1,16 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import { useSelector } from "react-redux";
 import { useForm, Controller } from "react-hook-form";
 import { toast } from "react-toastify";
 import MultipleFileUpload from "../fields/MultipleFileUpload";
 import Service from "../../api/Service";
-import { X, Printer } from "lucide-react";
+import {
+  CheckCircle2,
+  Eye,
+  FilePlus2,
+  Loader2,
+  Pencil,
+} from "lucide-react";
 
 import mainLogo from "../../assets/logo.png";
 import tandSLogo from "../../assets/TAndS.png";
@@ -12,6 +19,24 @@ import Button from "../fields/Button";
 import RichTextEditor from "../fields/RichTextEditor";
 import Select from "../fields/Select";
 import Input from "../fields/input";
+import {
+  ProposalEditorModal,
+  ProposalPreviewModal,
+} from "./ProposalModals";
+import {
+  buildBillingCycleHtml,
+  buildExtraWorkRateHtml,
+  buildStandaloneProposalDocument,
+  escapeHtmlText,
+  estimateScopeBlockPx,
+  extractScopeBlocks,
+  formatAcceptanceAccountLabel,
+  formatCompactPct,
+  generateProposalPdfFile,
+  renderScopeBlocksHtml,
+  resolveFabricatorAccountName,
+  resolveFabricatorBillingTerms,
+} from "./proposalPdfUtils";
 
 
 const ResponseModal = ({
@@ -28,17 +53,81 @@ const ResponseModal = ({
     });
 
   const selectedType = watch("type");
+  const selectedSubject = watch("subject");
 
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [canAttachSavedPdf, setCanAttachSavedPdf] = useState(false);
+  const savedProposalPdfInputRef = useRef(null);
   const [rfqDetails, setRfqDetails] = useState(null);
+  const [fabData, setFabData] = useState(null);
+  const [fabAccountData, setFabAccountData] = useState(null);
+  const accountLookupCacheRef = useRef(new Map());
+  const reduxFabricators = useSelector(
+    (state) => state.fabricatorInfo?.fabricatorData || [],
+  );
+  const [resolvedLogos, setResolvedLogos] = useState({
+    main: mainLogo,
+    tandS: tandSLogo,
+    aisc: aiscLogo,
+  });
 
   useEffect(() => {
+    let active = true;
+    const toDataUri = async (src) => {
+      if (!src || String(src).startsWith("data:")) return src;
+      try {
+        const res = await fetch(src);
+        const blob = await res.blob();
+        return await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () =>
+            resolve(typeof reader.result === "string" ? reader.result : src);
+          reader.onerror = () => resolve(src);
+          reader.readAsDataURL(blob);
+        });
+      } catch {
+        return src;
+      }
+    };
+
+    Promise.all([
+      toDataUri(mainLogo),
+      toDataUri(tandSLogo),
+      toDataUri(aiscLogo),
+    ]).then(([main, tandS, aisc]) => {
+      if (active) setResolvedLogos({ main, tandS, aisc });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     const fetchRfqDetails = async () => {
       try {
         const res = await Service.GetRFQbyId(rfqId);
-        if (res?.data) {
+        if (res?.data && active) {
           setRfqDetails(res.data);
+          const rfqFabId =
+            res.data?.fabricatorId ||
+            res.data?.fabricator?.id ||
+            res.data?.fabricator?._id ||
+            res.data?.sender?.fabricatorId ||
+            res.data?.sender?.fabricator?.id ||
+            res.data?.sender?.fabricator?._id;
+          if (rfqFabId) {
+            try {
+              const fabRes = await Service.GetFabricatorByID(rfqFabId);
+              if (active && fabRes?.data) {
+                setFabData(fabRes.data);
+              }
+            } catch (fabErr) {
+              console.error("Error fetching fabricator data:", fabErr);
+            }
+          }
         }
       } catch (error) {
         console.error("Error fetching RFQ details in response modal:", error);
@@ -47,11 +136,20 @@ const ResponseModal = ({
     if (rfqId) {
       fetchRfqDetails();
     }
+    return () => {
+      active = false;
+    };
   }, [rfqId]);
 
   const [estimations, setEstimations] = useState([]);
   const [selectedEstimationId, setSelectedEstimationId] = useState("");
   const [selectedEstimation, setSelectedEstimation] = useState(null);
+  const [proposalHtml, setProposalHtml] = useState("");
+  const [hasCustomProposalEdits, setHasCustomProposalEdits] = useState(false);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const lastAutoCoverRef = useRef("");
   const [pricingItems, setPricingItems] = useState([
     { label: "Main Steel Detailing", price: "", weeks: "", selected: false },
     { label: "Misc Steel Detailing", price: "", weeks: "", selected: false },
@@ -64,6 +162,13 @@ const ResponseModal = ({
     { label: "Main Steel Design", price: "", weeks: "", selected: false },
     { label: "Misc Steel Design", price: "", weeks: "", selected: false },
   ]);
+  const [billingCycleMode, setBillingCycleMode] = useState("both");
+  const [billingCycleValues, setBillingCycleValues] = useState({
+    approvalPercentage: "",
+    fabricatPercentage: "",
+    coPerHourPrice: "",
+  });
+  const [hasCustomBillingCycle, setHasCustomBillingCycle] = useState(false);
 
   useEffect(() => {
     const fetchEstimations = async () => {
@@ -84,282 +189,775 @@ const ResponseModal = ({
     fetchEstimations();
   }, [rfqId]);
 
-  const generateProposalHtml = (est, items) => {
+  const getFabricatorCandidates = (est, overrideFab = fabData) => {
+    const fabId =
+      overrideFab?.id ||
+      overrideFab?._id ||
+      est?.fabricatorId ||
+      est?.fabricators?.id ||
+      est?.fabricators?._id ||
+      est?.fabricator?.id ||
+      est?.fabricator?._id ||
+      rfqDetails?.fabricatorId ||
+      rfqDetails?.fabricator?.id ||
+      rfqDetails?.sender?.fabricator?.id ||
+      rfqDetails?.sender?.fabricatorId;
+
+    const fabName =
+      overrideFab?.fabName ||
+      est?.fabricators?.fabName ||
+      est?.fabricator?.fabName ||
+      est?.fabricatorName ||
+      rfqDetails?.fabricator?.fabName ||
+      rfqDetails?.sender?.fabricator?.fabName ||
+      rfqDetails?.fabricatorName ||
+      "";
+
+    const matchedReduxFab = reduxFabricators.find((f) => {
+      const fId = f?.id ?? f?._id;
+      if (fabId && fId !== undefined && String(fId) === String(fabId)) return true;
+      if (fabName && f?.fabName && f.fabName.toLowerCase().trim() === fabName.toLowerCase().trim()) {
+        return true;
+      }
+      return false;
+    });
+
+    return [
+      overrideFab,
+      fabData,
+      matchedReduxFab,
+      est?.fabricators,
+      est?.fabricator,
+      rfqDetails?.fabricator,
+      rfqDetails?.sender?.fabricator,
+    ].filter(Boolean);
+  };
+
+  const extractAccountRecord = (res, targetAccountId) => {
+    const raw = res?.data?.data ?? res?.data ?? res;
+    if (Array.isArray(raw)) {
+      if (targetAccountId) {
+        const matched = raw.find(
+          (item) => String(item?._id || item?.id) === String(targetAccountId),
+        );
+        if (matched) return matched;
+      }
+      return raw[0] || null;
+    }
+    if (raw && typeof raw === "object" && Object.keys(raw).length > 0) {
+      return raw;
+    }
+    return null;
+  };
+
+  const fetchLinkedFabricatorAccount = async (candidates) => {
+    const valid = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
+    const inlineAccount = valid
+      .flatMap((c) => [c?.account, c?.bankAccount, c?.accountInfo, c?.bankAccountInfo])
+      .find((obj) => obj && typeof obj === "object" && !Array.isArray(obj));
+
+    const accountId =
+      valid
+        .map(
+          (c) =>
+            c?.accountId ||
+            c?.account_id ||
+            c?.bankAccountId ||
+            c?.account?._id ||
+            c?.account?.id ||
+            c?.bankAccount?._id ||
+            c?.bankAccount?.id,
+        )
+        .find(Boolean) || "";
+    const fabId =
+      valid
+        .map((c) => c?.id || c?._id || c?.fabricatorId || c?.fabricatorID)
+        .find(Boolean) || "";
+
+    if (!accountId && !fabId) {
+      return inlineAccount || null;
+    }
+
+    const lookupKey = `${accountId}::${fabId}`;
+    if (accountLookupCacheRef.current.has(lookupKey)) {
+      return accountLookupCacheRef.current.get(lookupKey);
+    }
+
+    const lookupPromise = (async () => {
+      let response = null;
+      if (accountId) {
+        try {
+          response = await Service.GetAccountById(accountId);
+        } catch (err1) {
+          console.warn("GetAccountById with accountId failed:", err1);
+        }
+      }
+      if (!response && fabId) {
+        try {
+          response = await Service.GetAccountById(fabId);
+        } catch (err2) {
+          console.warn("GetAccountById with fabId failed:", err2);
+        }
+      }
+      if (!response && accountId) {
+        try {
+          response = await Service.GetBankAccountById(accountId);
+        } catch (err3) {
+          console.warn("GetBankAccountById failed:", err3);
+        }
+      }
+      if (!response && accountId) {
+        try {
+          const allRes = await Service.GetBankAccounts();
+          const allRaw = allRes?.data?.data ?? allRes?.data ?? allRes;
+          const list = Array.isArray(allRaw) ? allRaw : [];
+          const matched = list.find(
+            (acct) => String(acct?._id || acct?.id) === String(accountId),
+          );
+          if (matched) response = { data: matched };
+        } catch (err4) {
+          console.warn("GetBankAccounts lookup failed:", err4);
+        }
+      }
+
+      return extractAccountRecord(response, accountId) || inlineAccount || null;
+    })();
+
+    accountLookupCacheRef.current.set(lookupKey, lookupPromise);
+    return lookupPromise;
+  };
+
+  const resolveDefaultBillingConfig = (est, overrideFab = fabData) => {
+    const terms = resolveFabricatorBillingTerms(
+      getFabricatorCandidates(est, overrideFab),
+    );
+    return {
+      mode: terms.fabricatPercentage > 0 ? "both" : "approval",
+      approvalPercentage: terms.approvalPctText,
+      fabricatPercentage: terms.fabricatPctText,
+      coPerHourPrice: terms.coRateShortText,
+    };
+  };
+
+  const generateProposalHtml = (
+    est,
+    items,
+    overrideFab = fabData,
+    overrideBilling = null,
+    overrideAccount = fabAccountData,
+    overrideSubject = null,
+  ) => {
     if (!est) return "";
 
-    const currency = est.fabricators?.currencyType || "USD";
+    const fabSources = getFabricatorCandidates(est, overrideFab);
+    const primaryFab = fabSources[0] || null;
+    const acceptanceAccountHtml = formatAcceptanceAccountLabel(
+      resolveFabricatorAccountName(fabSources, overrideAccount),
+    );
+    const {
+      approvalPctText: defaultApprovalPctText,
+      fabricatPctText: defaultFabricatPctText,
+      coRateShortText: defaultCoRateText,
+    } = resolveFabricatorBillingTerms(fabSources);
+
+    const activeBilling = overrideBilling || {
+      mode: billingCycleMode,
+      approvalPercentage: billingCycleValues.approvalPercentage,
+      fabricatPercentage: billingCycleValues.fabricatPercentage,
+      coPerHourPrice: billingCycleValues.coPerHourPrice,
+    };
+    const billingMode = activeBilling.mode === "approval" ? "approval" : "both";
+    const resolvedApprovalPctText = formatCompactPct(
+      activeBilling.approvalPercentage,
+      defaultApprovalPctText,
+    );
+    const resolvedFabricatPctText = formatCompactPct(
+      activeBilling.fabricatPercentage,
+      defaultFabricatPctText,
+    );
+    const resolvedCoRateText = formatCompactPct(
+      activeBilling.coPerHourPrice,
+      defaultCoRateText,
+    );
+
+    const now = new Date();
+    const formattedFullDate = now.toLocaleDateString("en-US", {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+    const shortDate = now.toLocaleDateString("en-US", {
+      month: "2-digit",
+      day: "2-digit",
+      year: "numeric",
+    });
+
+    const projectName =
+      est.projectName || rfqDetails?.projectName || "SAMPLE PROJECT";
+    const estimationNum =
+      est.estimationNumber || rfqDetails?.projectNumber || "EST";
+    const proposalId = `WBT/${estimationNum}/${now.getFullYear()}`;
+
+    const currency =
+      est.fabricators?.currencyType ||
+      primaryFab?.currencyType ||
+      rfqDetails?.fabricator?.currencyType ||
+      "USD";
     const currencySymbol = currency === "INR" ? "₹" : "$";
 
-    const headerHtml = `
-      <div style="display: flex; justify-content: space-between; align-items: center; padding: 5mm 10mm; margin-bottom: 15px; margin-top:15px; width: 100%; box-sizing: border-box;">
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <img src="${mainLogo}" alt="Whiteboard Technologies" style="height: 80px; width: auto;" />
+    const fabricatorName =
+      est.fabricators?.fabName ||
+      primaryFab?.fabName ||
+      est.fabricatorName ||
+      rfqDetails?.fabricator?.fabName ||
+      rfqDetails?.sender?.fabricator?.fabName ||
+      rfqDetails?.fabricatorName ||
+      "Client Organization";
+
+    const branch =
+      est.fabricators?.branches?.find((b) => b.isHeadquarters) ||
+      est.fabricators?.branches?.[0] ||
+      primaryFab?.branches?.find((b) => b.isHeadquarters) ||
+      primaryFab?.branches?.[0] ||
+      rfqDetails?.fabricator?.branches?.find((b) => b.isHeadquarters) ||
+      rfqDetails?.fabricator?.branches?.[0] ||
+      null;
+
+    const firstPoc =
+      est.fabricators?.pointOfContact?.[0] ||
+      primaryFab?.pointOfContact?.[0] ||
+      rfqDetails?.fabricator?.pointOfContact?.[0] ||
+      null;
+
+    const senderName = rfqDetails?.sender
+      ? [rfqDetails.sender.firstName, rfqDetails.sender.lastName]
+          .filter(Boolean)
+          .join(" ") ||
+        rfqDetails.sender.name ||
+        ""
+      : "";
+
+    const pocName = firstPoc
+      ? [firstPoc.firstName, firstPoc.lastName].filter(Boolean).join(" ") ||
+        firstPoc.name ||
+        ""
+      : "";
+
+    const clientContact =
+      branch?.contactPerson ||
+      est.fabricators?.contactPerson ||
+      est.contactPerson ||
+      senderName ||
+      pocName ||
+      rfqDetails?.contactPerson ||
+      "Estimating / Project Management";
+
+    const branchStreet = branch?.address || "";
+    const branchCityStateZip = [
+      branch?.city,
+      [branch?.state, branch?.zipCode].filter(Boolean).join(" "),
+    ]
+      .filter(Boolean)
+      .join(", ");
+
+    const rawSubject =
+      overrideSubject !== null ? overrideSubject : getValues("subject");
+    const trimmedSubject = String(rawSubject || "").trim();
+    const normalizedProject = String(projectName || "").trim().toLowerCase();
+    const normalizedSubject = trimmedSubject.toLowerCase();
+    const subjectIsOnlyProject =
+      normalizedProject && normalizedSubject === normalizedProject;
+    const subjectIncludesProject =
+      normalizedProject && normalizedSubject.includes(normalizedProject);
+
+    // Page 1 Header (Formal Letterhead)
+    const page1HeaderHtml = `
+      <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 18px; margin-bottom: 14px; width: 100%; box-sizing: border-box;">
+        <div style="display: flex; flex-direction: column; gap: 4px; font-size: 11px; line-height: 1.45; color: #6b7280; padding-top: 4px;">
+         ${
+           subjectIncludesProject && !subjectIsOnlyProject
+             ? `<div style="font-weight: 600; color: #111827; font-size: 16px;">${escapeHtmlText(trimmedSubject)}</div>`
+             : `<div>${trimmedSubject && !subjectIsOnlyProject ? escapeHtmlText(trimmedSubject) : "PROPOSAL FOR DESIGN AND DETAILING:"}</div>
+         <div style="font-weight: 600; color: #111827; font-size: 16px;">${escapeHtmlText(projectName)}</div>`
+         }
         </div>
-        <div style="display: flex; align-items: center; gap: 5px;">
-           <div style="display: flex; align-items: center; gap: 5px;">
-              <img src="${tandSLogo}" alt="TandS" style="height: 60px; width: auto;" />
-           </div>
-           <div style="text-align: center;">
-               <img src="${aiscLogo}" alt="AISC" style="height: 70px; width: auto;" />
-           </div>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <img src="${resolvedLogos.main}" alt="Whiteboard Technologies" style="height: 84px; width: auto; object-fit: contain;" />
         </div>
       </div>
     `;
 
-    // Helper to safely parse mixed legacy array / new rich text string
-    const cleanHtmlList = (htmlString) => {
-      if (!htmlString || typeof htmlString !== 'string') return '';
-      let cleaned = htmlString;
-      // Remove span styling that overrides displaying and blocks list items
-      cleaned = cleaned.replace(/<span[^>]*>/gi, '').replace(/<\/span>/gi, '');
+    // Repeat the proposal title and logo header on continuation pages.
+    const runningHeaderHtml = page1HeaderHtml;
 
-      // Convert LIs containing literal newlines into split LIs
-      cleaned = cleaned.replace(/<li>([\s\S]*?)<\/li>/gi, (match, p1) => {
-        const items = p1.split(/\r?\n/).map(i => i.trim()).filter(Boolean);
-        if (items.length > 1) {
-          return items.map(i => `<li>${i}</li>`).join('');
-        }
-        return match;
-      });
-
-      // If it's raw text without any lists but contains newlines, force standard HTML list
-      if (!cleaned.includes('<ul') && !cleaned.includes('<ol')) {
-        const plainLines = cleaned.replace(/<[^>]+>/g, ' ').split(/\r?\n/).map(i => i.trim()).filter(Boolean);
-        if (plainLines.length > 1) {
-          cleaned = `<ul>${plainLines.map(l => `<li>${l}</li>`).join('')}</ul>`;
-        }
+    const takeScopeChunk = (list, startIndex, maxPx) => {
+      if (startIndex >= list.length) return { chunk: [], nextIndex: startIndex };
+      const chunk = [];
+      let usedPx = 0;
+      let idx = startIndex;
+      while (idx < list.length) {
+        const itemPx = estimateScopeBlockPx(list[idx]);
+        if (chunk.length > 0 && usedPx + itemPx > maxPx) break;
+        chunk.push(list[idx]);
+        usedPx += itemPx;
+        idx += 1;
+        if (usedPx >= maxPx) break;
       }
+      return { chunk, nextIndex: idx };
+    };
 
-      // Add inline styles to ul/ol
-      cleaned = cleaned.replace(/<ul/g, '<ul style="list-style-type: disc; margin: 0; padding-left: 25px; font-size: 12px; line-height: 1.5; color: #444; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word; max-width: 100%;"');
-      cleaned = cleaned.replace(/<ol/g, '<ol style="list-style-type: decimal; margin: 0; padding-left: 25px; font-size: 12px; line-height: 1.5; color: #444; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word; max-width: 100%;"');
-
-      return cleaned;
-    }
-
-    const formatScopeForProposal = (data) => {
-      if (Array.isArray(data)) {
-        return data.length > 0
-          ? `<ul style="list-style-type: disc; margin: 0; padding-left: 25px; font-size: 12px; line-height: 1.5; color: #444; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word; max-width: 100%;">${data.map((item) => `<li style="margin-bottom: 4px; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word;">${item}</li>`).join('')}</ul>`
-          : '<p style="font-size: 12px; color: #444;">No items specified</p>';
-      }
-      if (typeof data === 'string') {
-        try {
-          const parsed = JSON.parse(data);
-          if (Array.isArray(parsed)) {
-            return parsed.length > 0
-              ? `<ul style="list-style-type: disc; margin: 0; padding-left: 25px; font-size: 12px; line-height: 1.5; color: #444; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word; max-width: 100%;">${parsed.map((item) => `<li style="margin-bottom: 4px; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word;">${item}</li>`).join('')}</ul>`
-              : '<p style="font-size: 12px; color: #444;">No items specified</p>';
-          }
-        } catch {
-          let cleaned = cleanHtmlList(data);
-          return cleaned || '<p style="font-size: 12px; color: #444;">No items specified</p>';
-        }
-      }
-      return '<p style="font-size: 12px; color: #444;">No items specified</p>';
-    }
-
-    const inclusionsHtml = formatScopeForProposal(est.inclusions);
-    const exclusionsHtml = formatScopeForProposal(est.exclusions);
+    const inclusionItems = extractScopeBlocks(est.inclusions);
+    const exclusionItems = extractScopeBlocks(est.exclusions);
 
     const selectedItems = items.filter((item) => item.selected);
     const tableRows = selectedItems
       .map(
         (item) => `
-      <tr style="text-align: center;">
-        <td style="border: 2px solid #333; padding: 5px; font-weight: bold; color: #333;">${item.label.toUpperCase()}</td>
-        <td style="border: 2px solid #333; padding: 5px; font-weight: bold; color: #0056b3;"><span>${currency}: ${currencySymbol} ${item.price || "—"
-          }/-</span></td>
-        <td style="border: 2px solid #333; padding: 15px; font-weight: bold;"><span>${item.weeks || "—"
-          } weeks</span></td>
+      <tr>
+        <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; font-weight: 600; color: #111827; font-size: 12px; line-height: 1.45; text-transform: none;">${item.label}</td>
+        <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; font-weight: 600; color: #111827; font-size: 12px; line-height: 1.45; text-transform: none;">${currencySymbol} ${item.price || "—"} ${currency}</td>
+        <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; color: #374151; font-size: 12px; line-height: 1.45; text-transform: none;">${item.weeks ? `${item.weeks} weeks` : "—"}</td>
       </tr>
     `,
       )
       .join("");
 
-    return `
-      <div style="background: #f0f0f0; padding: 10px 0; display: flex; flex-direction: column; align-items: center; gap: 40px;">
-        <!-- Page 1 -->
-        <div style="width: 210mm; height: 297mm; background: white; box-shadow: 0 0 15px rgba(0,0,0,0.1); font-family: 'Arial', sans-serif; color: #333; line-height: 1.5; box-sizing: border-box; overflow: hidden; position: relative;">
-          ${headerHtml}
-          <div style="padding: 0 25mm 25mm 25mm;">
-            <div style="border-left: 6px solid #6bbd45; padding-left: 20px; margin-bottom: 35px;">
-              <h1 style="font-size: 24px; margin: 0; color: #6bbd45; text-transform: uppercase; font-weight: 900; line-height: 1.2;">
-                WHITEBOARD TECHNOLOGIES <span style="color: #6bbd45; font-weight: 900;">PROPOSAL FOR</span>
-              </h1>
-              <h1 style="font-size: 16px; margin: 5px 0 0 0; color: #6bbd45; text-transform: uppercase; font-weight: 900; line-height: 1.2;">
-                DETAILING ${est.projectName || "Project Name"} JOB
-              </h1>
-              <div style="margin-top: 5px;">
-                <span style="font-weight: bold; font-size: 12px; color: #0056b3;">For ${est.fabricators?.fabName || "Fabricator Name"
-      }</span>
-              </div>
-              ${est.fabricators?.branches?.[0]
-        ? `
-                <div style="display: block; font-size: 11px; margin-top: 8px; color: #555;">
-                  ${est.fabricators.branches[0].address || ""}, ${est.fabricators.branches[0].city || ""
-        }, ${est.fabricators.branches[0].state || ""} ${est.fabricators.branches[0].zipCode || ""
-        }, Tel: ${est.fabricators.branches[0].phone || ""}
-                </div>
-              `
-        : ""
-      }
-            </div>
+    const sectionHeadingStyle =
+      "font-size: 13px; font-weight: 700; text-transform: uppercase; color: #111827; margin: 12px 0 5px 0; letter-spacing: 0.25px;";
 
-            <!-- Proposal ID & Date -->
-            <div style="display: flex; justify-content: space-between; margin-bottom: 30px; font-size: 12px; border-bottom: 1px solid #eee; padding-bottom: 10px;">
-              <div><span>Our Proposal ID: <span>WBT/${est.estimationNumber || "Estimation Number"
-      }/${new Date().getFullYear()}/VER 1.0</span></span></div>
-              <div><span>Date: <span>${new Date().toLocaleDateString()}</span></span></div>
-            </div>
+    const termItemStyle =
+      "font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; margin-bottom: 5px; text-transform: none;";
 
-            <p style="font-size: 12px; margin-bottom: 25px; color: #444;">
-              WHITEBOARD TECHNOLOGIES is pleased to submit this proposal for taking some of the detailing activities of 
-              <span style="font-weight: bold; color: #333;">${est.projectName || "SAMPLE PROJECT"
-      }</span> JOB.
-            </p>
-
-            <!-- Pricing Table -->
-            <table style="width: 100%; border-collapse: collapse; margin-bottom: 40px; font-size: 12px; border: 2px solid #333;">
-              <thead>
-                <tr style="text-align: center; font-weight: bold;">
-                  <th style="border: 2px solid #333; padding: 5px; width: 40%;">Item</th>
-                  <th style="border: 2px solid #333; padding: 5px; width: 30%;">Price
-                  <th style="border: 2px solid #333; padding: 5px; width: 30%;">Approximate Job Duration</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${tableRows ||
-      `<tr><td colspan="3" style="border: 2px solid #333; padding: 10px; text-align: center;">No items selected</td></tr>`
-      }
-              </tbody>
-            </table>
-
-            <!-- Scope of Work -->
-            <div style="margin-bottom: 35px; overflow-wrap: break-word; word-wrap: break-word; word-break: break-word;">
-              <h3 style="color: #6bbd45; font-size: 16px; margin-bottom: 10px; display: inline-block; padding-bottom: 2px;">Scope of work</h3>
-              
-              <div style="margin-top: 10px;margin-bottom: 10px; max-width: 100%;">
-                <h4 style="color: #6bbd45; text-decoration: underline; margin-bottom: 12px; font-size: 14px;">Inclusions:</h4>
-                ${inclusionsHtml}
-              </div>
-              <div style="margin-bottom: 35px; max-width: 100%;">
-                <h4 style="color: #6bbd45; text-decoration: underline; margin-bottom: 12px; font-size: 14px;">Exclusions:</h4>
-                ${exclusionsHtml}
-              </div>
-
-            </div>
+    const renderPage = ({ pageNumber, totalPages, headerHtml, bodyHtml, breakBefore = false }) => `
+      <div
+        class="proposal-page"
+        style="width: 210mm; min-height: 297mm; height: auto; background: #ffffff; padding: 16mm 20mm 24mm 20mm; box-shadow: 0 2px 12px rgba(0,0,0,0.12); font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #1f2937; box-sizing: border-box; overflow: visible; position: relative; text-transform: none; letter-spacing: normal; ${breakBefore ? "page-break-before: always; break-before: page;" : ""}"
+      >
+        ${headerHtml}
+        <div style="text-transform: none;">${bodyHtml}</div>
+        <div style="position: absolute; bottom: 8mm; left: 20mm; right: 20mm; display: flex; align-items: flex-end; justify-content: center; text-transform: none;">
+          <div style="font-size: 11px; color: #374151; line-height: 1.2; text-align: center; text-transform: none;">
+            Page ${pageNumber} of ${totalPages}
           </div>
-        </div>
-
-        <!-- Page 2 -->
-        <div style="width: 210mm; height: 297mm; background: white; box-shadow: 0 0 15px rgba(0,0,0,0.1); font-family: 'Arial', sans-serif; color: #333; line-height: 1.5; box-sizing: border-box; overflow: hidden; page-break-before: always; position: relative;">
-          ${headerHtml}
-          <div style="padding: 0 25mm 25mm 25mm;">
-            
-            <!-- Standard Deliverables -->
-            <div style="margin-bottom: 20px;">
-              <h3 style="color: #6bbd45; font-size: 14px; margin-bottom: 10px; border-bottom: 2px solid #6bbd45; display: inline-block; padding-bottom: 2px;">Our Standard Deliverables</h3>
-              <ul style="list-style-type: disc; margin: 5px 0 0 0; padding-left: 25px; font-size: 12px; line-height: 1.6; color: #444;">
-                <li>Erection drawings</li>
-                <li>Shop drawings.</li>
-                <li>Embed plan</li>
-                <li>ABMs for columns, beam</li>
-                <li>DSTV, KSS files</li>
-                <li>Bolt lists</li>
-                <li>ISO View of the job model</li>
-              </ul>
-            </div>
-
-            <!-- Delivery Mode -->
-            <div style="margin-bottom: 20px;">
-              <h3 style="color: #6bbd45; font-size: 14px; margin-bottom: 5px; border-bottom: 2px solid #6bbd45; display: inline-block; padding-bottom: 2px;">Delivery mode:</h3>
-              <p style="font-size: 12px; margin-top: 5px; color: #444;">Electronic format of all deliverables through FTP</p>
-            </div>
-
-            <!-- Terms and Conditions -->
-            <div style="margin-bottom: 20px;">
-              <h3 style="color: #6bbd45; font-size: 14px; margin-bottom: 10px; text-transform: uppercase; border-bottom: 2px solid #6bbd45; display: inline-block; padding-bottom: 2px;">Our Proposal terms and conditions</h3>
-              <ul style="list-style-type: decimal; margin: 0; padding-left: 25px; font-size: 12px; line-height: 1.4; color: #444;">
-                <li style="margin-bottom: 8px;">ORIGINAL SUBCONTRACT BID DOCUMENTS full and complete extent of the original subcontract bid documents is given at the time of bidding.</li>
-                <li style="margin-bottom: 8px;">ORIGINAL SUBCONTRACT SCOPE full and complete extent of the original subcontract work scope is given above in this proposal.</li>
-                <li style="margin-bottom: 8px;"><span style="font-weight: bold; color: #333;">EXTRA WORK RATE 50 / hour.</span></li>
-                <li style="margin-bottom: 8px;">CANCELLATION OR DELAY the project is canceled or delayed, the steel detailing firm will be paid for all material and labor expenditures plus a reasonable profit on all work that has been authorized by the Buyer and is complete as of the stoppage.</li>
-                <li style="margin-bottom: 8px;">TERMS OF PAYMENT to the steel detailing firm is the express obligation of the Buyer and is not dependent upon "the condition precedent" of the Buyer receiving funds from other sources. The detailer is to be paid per the following:
-                  <ul style="list-style-type: lower-alpha; padding-left: 20px; margin-top: 5px;">
-                    <li>Invoices will be submitted when the drawings are submitted for approval. Payment is to be made, within 30 days after the Buyer's receipt of such invoice. Final payment shall be due within 30 days after substantial completion of the work by the detailing firm, less the value of any uncompleted work. An amount past due by these terms and conditions will be subject to a 14% per month service charge.</li>
-                  </ul>
-                </li>
-                <li style="margin-bottom: 8px;">EXTRA WORK Work is to be considered which is defined in the NISD Industry Standard, Chapter 3. Charges for Extra Work shall be paid in the same manner and time frame as the original agreement.</li>
-                <li style="margin-bottom: 8px;">BACKCHARGES the event of detailing errors and omissions, confirmed by the detailing firm, the detailing firm agrees to pay charges limited to 6% of the steel detailing price on this job. The buyer agrees to hold the detailing firm and its officers harmless of any litigation, the cost of direct labor, taxes, insurance and material costs and transportation needed to correct the deficiency. The detailing firm liability for damage to the buyer for any cause whatsoever and regardless of the form of action shall not exceed 6% of the amount paid by the buyer.</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <!-- Page 3 -->
-        <div style="width: 210mm; min-height: 297mm; background: white; box-shadow: 0 0 15px rgba(0,0,0,0.1); font-family: 'Arial', sans-serif; color: #333; line-height: 1.5; box-sizing: border-box; overflow: hidden; page-break-before: always; position: relative;">
-          ${headerHtml}
-          <div style="padding: 0 25mm 25mm 25mm;">
-            <!-- Billing Cycle -->
-            <div style="margin-bottom: 35px;">
-              <div style="background: #f5f5f5; padding: 10px 15px; border-left: 5px solid #6bbd45; margin-bottom: 20px;">
-                <h3 style="font-size: 16px; font-weight: bold; margin: 0; color: #333;">BILLING CYCLE progress billing.</h3>
-              </div>
-              <table style="width: 90%; border-collapse: collapse; font-size: 14px; margin-left: 25px;">
-                <tr>
-                  <td style="border: 1.5px solid #333; padding: 12px; width: 65%; color: #444;">Submission of Shop drawings for approval</td>
-                  <td style="border: 1.5px solid #333; padding: 12px; text-align: center; font-weight: bold; color: #333;">80% of total amount</td>
-                </tr>
-                <tr>
-                  <td style="border: 1.5px solid #333; padding: 12px; color: #444;">Submission of Shop drawings for fabrication</td>
-                  <td style="border: 1.5px solid #333; padding: 12px; text-align: center; font-weight: bold; color: #333;">20% of total amount</td>
-                </tr>
-              </table>
-            </div>
-
-            <p style="font-size: 14px; font-weight: bold; margin-bottom: 30px; color: #333; border-top: 1px solid #eee; padding-top: 20px;">
-              All Purchase Orders and Payments should be made to Whiteboard Technologies LLC, 1209 Orange Street, Wilmington, DE, 19801.
-            </p>
-
-            <!-- Schedule & Delivery -->
-            <div style="margin-bottom: 35px;">
-              <ul style="list-style-type: disc; padding-left: 25px; font-size: 14px; line-height: 1.6; color: #444;">
-                <li style="margin-bottom: 15px;"><span style="font-weight: bold; color: #333;">SCHEDULE & DELIVERY:</span> Upon receipt of signed Purchase Order Whiteboard Technologies LLC will perform detailing activities and deliver drawings as per the schedule above. The delivery schedule can be adjusted to suit customer needs.
-                  <ul style="list-style-type: disc; padding-left: 20px; margin-top: 10px;">
-                    <li>The delivery schedule is contingent on:</li>
-                    <li style="list-style-type: circle; margin-top: 5px;">Complete and correct design documents, drawings and specifications</li>
-                    <li style="list-style-type: circle; margin-top: 5px;">Timely receipt of RFI answers. We require the RFI's to be addressed and answered within 48 hours to maintain the schedule. Any delay in the RFI response will affect the delivery schedule.</li>
-                  </ul>
-                </li>
-              </ul>
-            </div>
-
-            <p style="font-size: 14px; margin-bottom: 20px; color: #444;">
-              We look forward to working with <span style="font-weight: bold; color: #333;">${est.fabricatorName || "Cobb Industrial, Inc"
-      }</span> and supporting your efforts on this job. We are confident that we can meet the challenges ahead and stand ready to partner with you in delivering an effective detailing solution.
-            </p>
-            
-            <p style="font-size: 14px; margin-bottom: 30px; color: #444;">
-              If you have questions on this proposal, feel free to contact Rajeshwari at your convenience by email at <span style="color: #0056b3; text-decoration: underline;">raj@whiteboardtec.com</span> or by phone at <span style="font-weight: bold;">612-605-5833</span>.
-            </p>
-
-            <div style="margin-top: 40px;">
-              <p style="font-size: 14px; margin-bottom: 5px; color: #444;">Thank you for your consideration,</p>
-              <p style="font-size: 16px; font-weight: bold; margin: 0; color: #333;">Rajeshwari Vishal Khandappanavar</p>
-              <p style="font-size: 14px; margin: 0; color: #666;">President</p>
-            </div>
+          <div style="position: absolute; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px;">
+            <img src="${resolvedLogos.tandS}" alt="T&amp;S" style="height: 48px; width: auto; object-fit: contain;" />
+            <img src="${resolvedLogos.aisc}" alt="AISC" style="height: 42px; width: auto; object-fit: contain;" />
           </div>
         </div>
       </div>
     `;
+
+    const compensationScheduleHtml = `
+      <!-- COMPENSATION & SCHEDULE -->
+      <div class="proposal-upper" style="${sectionHeadingStyle}">COMPENSATION &amp; SCHEDULE</div>
+      <table style="width: 100%; border-collapse: collapse; margin: 18px 0 8px 0; border: 1px solid #d1d5db;">
+        <thead>
+          <tr style="background: #f9fafb; color: #111827; font-size: 11px; text-transform: uppercase;">
+            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding:5px; text-align: center; width: 48%; text-transform: uppercase;">Scope Items</th>
+            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding:5px; text-align: center; width: 26%; text-transform: uppercase;">Price (${currency})</th>
+            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding:5px; text-align: center; width: 26%; text-transform: uppercase;">Approx. Duration</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${
+            tableRows ||
+            `<tr><td colspan="3" style="border: 1px solid #d1d5db; padding: 6px 8px; text-align: center; font-size: 12px; color: #6b7280; text-transform: none;">No pricing items selected</td></tr>`
+          }
+        </tbody>
+      </table>
+
+    `;
+
+    const standardDeliverablesHtml = `
+      <!-- OUR STANDARD DELIVERABLES -->
+      <div class="proposal-upper" style="${sectionHeadingStyle} margin-top: 8px;">OUR STANDARD DELIVERABLES</div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
+        <ul style="list-style-type: disc; margin: 2px 0 0 0; padding-left: 18px; font-size: 12px; line-height: 1.45; color: #374151; text-transform: none;">
+          <li style="margin-bottom: 2px; text-transform: none;">Erection drawings</li>
+          <li style="margin-bottom: 2px; text-transform: none;">Shop drawings.</li>
+          <li style="margin-bottom: 2px; text-transform: none;">Embed plan</li>
+          <li style="margin-bottom: 2px; text-transform: none;">ABMs for columns, beam</li>
+        </ul>
+        <ul style="list-style-type: disc; margin: 2px 0 0 0; padding-left: 18px; font-size: 12px; line-height: 1.45; color: #374151; text-transform: none;">
+          <li style="margin-bottom: 2px; text-transform: none;">DSTV, KSS files</li>
+          <li style="margin-bottom: 2px; text-transform: none;">Bolt lists</li>
+          <li style="margin-bottom: 2px; text-transform: none;">ISO View of the job model</li>
+        </ul>
+      </div>
+    `;
+
+    const page1IntroHtml = `
+      <!-- Date & Client Address Block -->
+      <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-bottom: 10px; text-transform: none;">
+        <div style="margin-bottom: 6px;">${formattedFullDate}</div>
+        <div>
+          <div>${clientContact}</div>
+          <div style="font-weight: 700; color: #111827;">${fabricatorName}</div>
+          ${branchStreet ? `<div>${branchStreet}</div>` : ""}
+          ${branchCityStateZip ? `<div>${branchCityStateZip}</div>` : ""}
+        </div>
+      </div>
+
+      <!-- Subject & Proposal ID Line -->
+      <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; text-transform: none;">
+        <div style="font-size: 12.5px; color: #111827;"><strong>Project Name: ${projectName}</strong></div>
+        <div style="font-size: 11px; color: #4b5563;">Proposal ID: ${proposalId}</div>
+      </div>
+
+      <!-- Salutation & Intro Paragraph -->
+      <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-bottom: 8px; text-transform: none;">
+        <div style="margin-bottom: 4px;">Dear ${clientContact},</div>
+        <p style="margin: 0; font-size: 12px; line-height: 1.45; text-align: justify;">
+          We are pleased to propose the following Agreement to provide structural steel detailing services on the above-referenced project. This agreement can be accepted within 30 days of the date hereof.
+        </p>
+      </div>
+
+      ${compensationScheduleHtml}
+    `;
+
+    // Dynamically lay out Page 1 (Compensation & Schedule above Scope of Work, followed by Our Standard Deliverables below Scope of Work)
+    const totalIncPx = inclusionItems.reduce((sum, item) => sum + estimateScopeBlockPx(item), 0);
+    const totalExcPx = exclusionItems.reduce((sum, item) => sum + estimateScopeBlockPx(item), 0);
+    const compRowCount = Math.max(1, selectedItems.length);
+    const deliverablesBlockPx = 115;
+    const page1AvailScopeOnlyPx = Math.max(0, 496 - compRowCount * 30);
+    const page1AvailScopeWithDeliverablesPx = Math.max(0, page1AvailScopeOnlyPx - deliverablesBlockPx);
+
+    const frontPages = [];
+
+    if (
+      totalIncPx <= page1AvailScopeWithDeliverablesPx &&
+      totalExcPx <= page1AvailScopeWithDeliverablesPx
+    ) {
+      // Standard case: Compensation & Schedule, Scope of Work, and Standard Deliverables all fit cleanly on Page 1
+      frontPages.push({
+        headerHtml: page1HeaderHtml,
+        breakBefore: false,
+        bodyHtml: `
+          ${page1IntroHtml}
+          <!-- SCOPE OF WORK -->
+          <div class="proposal-upper" style="${sectionHeadingStyle}">SCOPE OF WORK</div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
+            <div style="min-width: 0;">
+              <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Inclusions:</div>
+              ${renderScopeBlocksHtml(inclusionItems)}
+            </div>
+            <div style="min-width: 0;">
+              <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Exclusions:</div>
+              ${renderScopeBlocksHtml(exclusionItems)}
+            </div>
+          </div>
+          ${standardDeliverablesHtml}
+        `,
+      });
+    } else {
+      // Overflow case: place Scope of Work below Compensation on Page 1, continue if needed, then place Standard Deliverables below Scope of Work
+      let incIdx = 0;
+      let excIdx = 0;
+      let startedScopeOnPage1 = page1AvailScopeOnlyPx >= 84;
+
+      if (startedScopeOnPage1) {
+        const firstInc = takeScopeChunk(inclusionItems, 0, page1AvailScopeOnlyPx);
+        const firstExc = takeScopeChunk(exclusionItems, 0, page1AvailScopeOnlyPx);
+        incIdx = firstInc.nextIndex;
+        excIdx = firstExc.nextIndex;
+
+        frontPages.push({
+          headerHtml: page1HeaderHtml,
+          breakBefore: false,
+          bodyHtml: `
+            ${page1IntroHtml}
+            <!-- SCOPE OF WORK -->
+            <div class="proposal-upper" style="${sectionHeadingStyle}">SCOPE OF WORK</div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
+              <div style="min-width: 0;">
+                <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Inclusions:</div>
+                ${renderScopeBlocksHtml(firstInc.chunk)}
+              </div>
+              <div style="min-width: 0;">
+                <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Exclusions:</div>
+                ${renderScopeBlocksHtml(firstExc.chunk)}
+              </div>
+            </div>
+          `,
+        });
+      } else {
+        frontPages.push({
+          headerHtml: page1HeaderHtml,
+          breakBefore: false,
+          bodyHtml: page1IntroHtml,
+        });
+      }
+
+      let placedDeliverables = false;
+      const contPageMaxScopePx = 860;
+
+      while (incIdx < inclusionItems.length || excIdx < exclusionItems.length) {
+        const nextInc = takeScopeChunk(inclusionItems, incIdx, contPageMaxScopePx);
+        const nextExc = takeScopeChunk(exclusionItems, excIdx, contPageMaxScopePx);
+        const usedPx = Math.max(
+          nextInc.chunk.reduce((s, item) => s + estimateScopeBlockPx(item), 0),
+          nextExc.chunk.reduce((s, item) => s + estimateScopeBlockPx(item), 0),
+        );
+
+        incIdx = nextInc.nextIndex;
+        excIdx = nextExc.nextIndex;
+
+        const incHeading = startedScopeOnPage1 ? "Inclusions (cont.):" : "Inclusions:";
+        const excHeading = startedScopeOnPage1 ? "Exclusions (cont.):" : "Exclusions:";
+        const sectionTitle = startedScopeOnPage1 ? "" : "SCOPE OF WORK";
+        startedScopeOnPage1 = true;
+
+        const isLastScopePage =
+          incIdx >= inclusionItems.length && excIdx >= exclusionItems.length;
+        const canFitDeliverables =
+          isLastScopePage && usedPx <= contPageMaxScopePx - deliverablesBlockPx - 20;
+        if (canFitDeliverables) placedDeliverables = true;
+
+        frontPages.push({
+          headerHtml: runningHeaderHtml,
+          breakBefore: true,
+          bodyHtml: `
+            ${sectionTitle ? `<div class="proposal-upper" style="${sectionHeadingStyle} margin-top: 0;">${sectionTitle}</div>` : ""}
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; align-items: start;">
+              <div style="min-width: 0;">
+                ${nextInc.chunk.length > 0 ? `<div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">${incHeading}</div>${renderScopeBlocksHtml(nextInc.chunk)}` : ""}
+              </div>
+              <div style="min-width: 0;">
+                ${nextExc.chunk.length > 0 ? `<div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">${excHeading}</div>${renderScopeBlocksHtml(nextExc.chunk)}` : ""}
+              </div>
+            </div>
+            ${canFitDeliverables ? standardDeliverablesHtml : ""}
+          `,
+        });
+      }
+
+      if (!placedDeliverables) {
+        frontPages.push({
+          headerHtml: runningHeaderHtml,
+          breakBefore: true,
+          bodyHtml: standardDeliverablesHtml,
+        });
+      }
+    }
+
+    const termsPageBody = `
+      <!-- OUR PROPOSAL TERMS AND CONDITIONS -->
+      <div class="proposal-upper" style="font-size: 14px; color: #6bbd45; font-weight: 700; text-transform: uppercase; margin: 0 0 8px 0;">
+        OUR PROPOSAL TERMS AND CONDITIONS
+      </div>
+      <ul style="margin: 0 0 10px 0; padding-left: 18px; list-style-type: disc; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+        <li style="${termItemStyle}">
+          <strong>ORIGINAL SUBCONTRACT BID DOCUMENTS:</strong> The full and complete extent of the original subcontract bid documents is given at the time of bidding.
+        </li>
+        <li style="${termItemStyle}">
+          <strong>ORIGINAL SUBCONTRACT SCOPE:</strong> The full and complete extent of the original subcontract work scope is given above in this proposal.
+        </li>
+        <li style="${termItemStyle}">
+          <strong>BILLING CYCLE:</strong> ${buildBillingCycleHtml({
+            mode: billingMode,
+            approvalPctText: resolvedApprovalPctText,
+            fabricatPctText: resolvedFabricatPctText,
+          })}
+        </li>
+        <li style="${termItemStyle}">
+          <strong>EXTRA WORK RATE:</strong> ${buildExtraWorkRateHtml({
+            currencySymbol,
+            coRateShortText: resolvedCoRateText,
+          })}
+        </li>
+        <li style="${termItemStyle}">
+          <strong>PURCHASE ORDERS &amp; PAYMENTS:</strong> All Purchase Orders and Payments should be made to Whiteboard Technologies LLC, 1209 Orange Street, Wilmington, DE 19801.
+        </li>
+        <li style="${termItemStyle}">
+          <strong>CANCELLATION OR DELAY:</strong> If the project is canceled or delayed, the steel detailing firm will be paid for all material and labor expenditures plus a reasonable profit on all work that has been authorized by the Buyer and is complete as of the stoppage.
+        </li>
+        <li style="${termItemStyle}">
+          <strong>TERMS OF PAYMENT:</strong> Payment to the Steel Detailing firm is the express obligation of the Buyer and is not dependent upon "the condition precedent" of the Buyer receiving funds from other sources. The detailer is to be paid per the following:
+          <ul style="margin: 4px 0 0 0; padding-left: 18px; list-style-type: circle; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+            <li style="margin-bottom: 2px; text-align: justify; text-transform: none;">
+              Invoices will be submitted when the drawings are submitted for approval. Payment is to be made, within 30 days after the Buyer's receipt of such invoice. Final payment shall be due within 30 days after substantial completion of the work by the detailing firm, less the value of any uncompleted work. An amount past due by these terms and conditions will be subject to a 14% per month service charge.
+            </li>
+          </ul>
+        </li>
+        <li style="${termItemStyle}">
+          <strong>EXTRA WORK:</strong> Extra Work is to be considered which is defined in the NISD Industry Standard, Chapter 3. Charges for Extra Work shall be paid in the same manner and time frame as the original agreement.
+        </li>
+        <li style="${termItemStyle}">
+          <strong>BACKCHARGES:</strong> In the event of detailing errors and omissions, confirmed by the detailing firm, the detailing firm agrees to pay charges limited to 6% of the steel detailing price on this job. The buyer agrees to hold the detailing firm and its officers harmless of any litigation, the cost of direct labor, taxes, insurance and material costs and transportation needed to correct the deficiency. The detailing firm liability for damage to the buyer for any cause whatsoever and regardless of the form of action shall not exceed 6% of the amount paid by the buyer.
+        </li>
+      </ul>
+
+      <!-- SCHEDULE & DELIVERY -->
+      <div style="font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; margin-bottom: 6px; text-transform: none;">
+        <strong class="proposal-upper" style="color: #111827;">SCHEDULE &amp; DELIVERY:</strong> Upon receipt of signed Purchase Order Whiteboard Technologies will perform detailing activities and deliver drawings as per the schedule above. The delivery schedule can be adjusted to suit customer needs.
+      </div>
+      <ul style="margin: 0 0 8px 0; padding-left: 18px; list-style-type: square; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+        <li style="${termItemStyle}">
+          The delivery schedule is contingent on
+          <ul style="margin: 4px 0 4px 0; padding-left: 18px; list-style-type: disc; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+            <li style="margin-bottom: 3px; text-align: justify; text-transform: none;">
+              Complete and correct design documents, drawings and specifications
+            </li>
+            <li style="margin-bottom: 2px; text-align: justify; text-transform: none;">
+              Timely receipt of RFI answers. We require the RFI's to be addressed and answered within 48 hours to maintain the schedule. Any delay in the RFI response will affect the delivery schedule.
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <ul style="margin: 0 0 8px 0; padding-left: 36px; list-style-type: circle; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
+        <li style="${termItemStyle}">
+          The delivery schedule may change if changes or revisions by customer are made during the project.
+        </li>
+      </ul>
+    `;
+
+    const acceptancePageBody = `
+      <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; text-transform: none;">
+        We look forward to working with <strong>${fabricatorName}</strong> and supporting your efforts on this job. We are confident that we can meet the challenges ahead and stand ready to partner with you in delivering an effective detailing solution.
+      </p>
+      <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
+        If you have any questions regarding this proposal, please feel free to contact Rajeshwari at your convenience by email at <a href="mailto:raj@whiteboardtec.com" style="color: #6bbd45; text-decoration: underline; text-transform: none;">raj@whiteboardtec.com</a> or by phone at <strong>612-605-5833</strong>. We'll be in touch with you to arrange a follow-up conversation on the proposal.
+      </p>
+      <div style="break-inside: avoid; page-break-inside: avoid;">
+        <!-- Signature Block -->
+        <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-bottom: 10px; padding-bottom: 10px; text-transform: none;">
+          <div style="margin-bottom: 18px;">Thank You for your consideration,</div>
+          <div style="font-weight: 700; font-size: 14px; color: #111827;">Rajeshwari Vishal Khandappanavar</div>
+          <div>President</div>
+        </div>
+        <!-- Acceptance Section -->
+        <div style="margin-bottom: 6px; text-transform: none;">
+          <div style="font-size: 16px; color: #6bbd45; font-weight: 500; margin-bottom: 8px;">Acceptance</div>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; font-size: 12px; color: #1f2937;">
+            <div style="width: 58%;">
+              <div style="display: flex; align-items: flex-end; gap: 6px;">
+                <span>Signature:</span>
+                <span style="flex: 1; border-bottom: 1px solid #374151; height: 14px; display: inline-block;"></span>
+              </div>
+              <div style="text-align: center; padding-left: 56px; margin-top: 3px; font-size: 11px;">${clientContact} — ${fabricatorName}</div>
+            </div>
+            <div style="width: 36%;">
+              <div style="display: flex; align-items: flex-end; gap: 6px;">
+                <span>Date:</span>
+                <span style="flex: 1; border-bottom: 1px solid #374151; height: 14px; display: inline-block;"></span>
+              </div>
+            </div>
+          </div>
+          <div style="font-size: 11px; line-height: 1.4; font-style: italic; color: #374151; margin-top: 6px;">
+            By signing above, the Client and ${acceptanceAccountHtml} acknowledge that they have read, understood, and agree to the Proposal Terms and Conditions set forth above as part of the Agreement.
+          </div>
+        </div>
+      </div>
+    `;
+
+    const allPages = [
+      ...frontPages,
+      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: termsPageBody },
+      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: acceptancePageBody },
+    ];
+
+    const totalPages = allPages.length;
+
+    return `
+      <div
+        class="proposal-doc-wrapper"
+        style="background: #e5e7eb; padding: 16px 0; display: flex; flex-direction: column; align-items: center; gap: 24px; overflow-x: auto; box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #1f2937; text-transform: none; letter-spacing: normal;"
+      >
+        ${allPages
+          .map((page, index) =>
+            renderPage({
+              pageNumber: index + 1,
+              totalPages,
+              headerHtml: page.headerHtml,
+              bodyHtml: page.bodyHtml,
+              breakBefore: page.breakBefore,
+            }),
+          )
+          .join("")}
+      </div>
+    `;
   };
+
+  const getProposalId = (est) => {
+    if (!est) return "";
+    const estimationNum =
+      est.estimationNumber || rfqDetails?.projectNumber || "EST";
+    return `WBT/${estimationNum}/${new Date().getFullYear()}/VER 1.0`;
+  };
+
+  const buildCoverMessage = (est) => {
+    const projectName =
+      est?.projectName || rfqDetails?.projectName || "this project";
+    const proposalId = getProposalId(est);
+    return `<p>Please find attached our formal proposal for <strong>${projectName}</strong> (Proposal ID: <strong>${proposalId}</strong>). Let us know if you have any questions.</p>`;
+  };
+
+  useEffect(() => {
+    let active = true;
+    const candidates = getFabricatorCandidates(selectedEstimation, fabData);
+    fetchLinkedFabricatorAccount(candidates).then((resolvedAcct) => {
+      if (active) {
+        setFabAccountData(resolvedAcct);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [fabData, selectedEstimation, rfqDetails, reduxFabricators]);
+
+  useEffect(() => {
+    if (!selectedEstimation) return;
+    const activeBilling = hasCustomBillingCycle
+      ? {
+          mode: billingCycleMode,
+          approvalPercentage: billingCycleValues.approvalPercentage,
+          fabricatPercentage: billingCycleValues.fabricatPercentage,
+          coPerHourPrice: billingCycleValues.coPerHourPrice,
+        }
+      : resolveDefaultBillingConfig(selectedEstimation, fabData);
+
+    if (!hasCustomBillingCycle) {
+      setBillingCycleMode(activeBilling.mode);
+      setBillingCycleValues({
+        approvalPercentage: activeBilling.approvalPercentage,
+        fabricatPercentage: activeBilling.fabricatPercentage,
+        coPerHourPrice: activeBilling.coPerHourPrice,
+      });
+    }
+
+    if (!hasCustomProposalEdits) {
+      setProposalHtml(
+        generateProposalHtml(
+          selectedEstimation,
+          pricingItems,
+          fabData,
+          activeBilling,
+          fabAccountData,
+          selectedSubject,
+        ),
+      );
+    }
+  }, [fabData, fabAccountData, rfqDetails, resolvedLogos, selectedSubject]);
 
   const handleEstimationChange = async (estId) => {
     setSelectedEstimationId(estId);
     if (!estId) {
       setSelectedEstimation(null);
-      setValue("description", "");
+      setProposalHtml("");
+      setHasCustomProposalEdits(false);
+      setBillingCycleMode("both");
+      setBillingCycleValues({
+        approvalPercentage: "",
+        fabricatPercentage: "",
+        coPerHourPrice: "",
+      });
+      setHasCustomBillingCycle(false);
+      if (getValues("description") === lastAutoCoverRef.current) {
+        setValue("description", "");
+        lastAutoCoverRef.current = "";
+      }
       return;
     }
 
@@ -368,12 +966,94 @@ const ResponseModal = ({
       const est = res?.data;
       if (!est) return;
 
+      let activeFab = fabData;
+      const estFabId =
+        est?.fabricatorId ||
+        est?.fabricators?.id ||
+        est?.fabricators?._id ||
+        est?.fabricator?.id ||
+        est?.fabricator?._id;
+      const currentFabId = activeFab?.id || activeFab?._id;
+      if (estFabId && (!currentFabId || String(currentFabId) !== String(estFabId))) {
+        try {
+          const fabRes = await Service.GetFabricatorByID(estFabId);
+          if (fabRes?.data) {
+            activeFab = fabRes.data;
+            setFabData(fabRes.data);
+          }
+        } catch (fabErr) {
+          console.error("Error fetching estimation fabricator data:", fabErr);
+        }
+      }
+
+      const initialBilling = resolveDefaultBillingConfig(est, activeFab);
+      setBillingCycleMode(initialBilling.mode);
+      setBillingCycleValues({
+        approvalPercentage: initialBilling.approvalPercentage,
+        fabricatPercentage: initialBilling.fabricatPercentage,
+        coPerHourPrice: initialBilling.coPerHourPrice,
+      });
+      setHasCustomBillingCycle(false);
+
+      const activeAccount = await fetchLinkedFabricatorAccount(
+        getFabricatorCandidates(est, activeFab),
+      );
+      setFabAccountData(activeAccount);
+
       setSelectedEstimation(est);
-      const proposalHtml = generateProposalHtml(est, pricingItems);
-      setValue("description", proposalHtml);
+      const nextProposalHtml = generateProposalHtml(
+        est,
+        pricingItems,
+        activeFab,
+        initialBilling,
+        activeAccount,
+      );
+      setProposalHtml(nextProposalHtml);
+      setHasCustomProposalEdits(false);
+
+      const currentDesc = String(getValues("description") || "");
+      const plainDesc = currentDesc.replace(/<[^>]+>/g, "").trim();
+      if (!plainDesc || currentDesc === lastAutoCoverRef.current) {
+        const coverNote = buildCoverMessage(est);
+        setValue("description", coverNote, { shouldValidate: true });
+        lastAutoCoverRef.current = coverNote;
+      }
     } catch (error) {
       console.error("Error fetching estimation details:", error);
     }
+  };
+
+  const regenerateProposalWithBilling = (nextBilling, nextItems = pricingItems) => {
+    if (!selectedEstimation) return;
+    const nextProposalHtml = generateProposalHtml(
+      selectedEstimation,
+      nextItems,
+      fabData,
+      nextBilling,
+    );
+    setProposalHtml(nextProposalHtml);
+    setHasCustomProposalEdits(false);
+  };
+
+  const handleBillingCycleModeChange = (nextMode) => {
+    setBillingCycleMode(nextMode);
+    setHasCustomBillingCycle(true);
+    regenerateProposalWithBilling({
+      mode: nextMode,
+      approvalPercentage: billingCycleValues.approvalPercentage,
+      fabricatPercentage: billingCycleValues.fabricatPercentage,
+      coPerHourPrice: billingCycleValues.coPerHourPrice,
+    });
+  };
+
+  const handleBillingCycleValueChange = (field, value) => {
+    const updatedValues = { ...billingCycleValues, [field]: value };
+    setBillingCycleValues(updatedValues);
+    setHasCustomBillingCycle(true);
+    regenerateProposalWithBilling({
+      mode: billingCycleMode,
+      ...updatedValues,
+    });
   };
 
   const handlePricingItemChange = (
@@ -385,52 +1065,129 @@ const ResponseModal = ({
     updatedItems[index] = { ...updatedItems[index], [field]: value };
     setPricingItems(updatedItems);
 
-    if (selectedEstimation) {
-      const proposalHtml = generateProposalHtml(
-        selectedEstimation,
-        updatedItems,
-      );
-      setValue("description", proposalHtml);
-    }
+    regenerateProposalWithBilling(
+      {
+        mode: billingCycleMode,
+        approvalPercentage: billingCycleValues.approvalPercentage,
+        fabricatPercentage: billingCycleValues.fabricatPercentage,
+        coPerHourPrice: billingCycleValues.coPerHourPrice,
+      },
+      updatedItems,
+    );
   };
 
   const handlePrint = () => {
-    const content = getValues("description");
-    if (!content) return;
+    if (!proposalHtml) return;
 
     const printWindow = window.open("", "_blank");
-    if (!printWindow) return;
+    if (!printWindow) {
+      toast.warning("Popup blocked. Please allow popups to print the proposal.");
+      return;
+    }
 
-    printWindow.document.write(`
-      <html>
-        <head>
-          <title>Proposal Print</title>
-          <style>
-            @page { size: A4; margin: 0; }
-            body { margin: 0; padding: 0; }
-          </style>
-        </head>
-        <body>
-          ${content}
-          <script>
-            window.onload = () => {
-              setTimeout(() => {
-                window.print();
-                window.close();
-              }, 500);
-            };
-          </script>
-        </body>
-      </html>
-    `);
+    printWindow.addEventListener(
+      "afterprint",
+      () => {
+        setCanAttachSavedPdf(true);
+        toast.info("Print dialog closed. You can attach the saved PDF from the preview.");
+        printWindow.close();
+      },
+      { once: true },
+    );
+
+    const standaloneDoc = buildStandaloneProposalDocument(
+      proposalHtml,
+      `Proposal - ${selectedEstimation?.projectName || "Print"}`,
+      window.location.href,
+    ).replace(
+      "</body>",
+      `<script>
+        window.onload = () => {
+          setTimeout(() => {
+            window.print();
+          }, 500);
+        };
+      </script></body>`,
+    );
+
+    printWindow.document.write(standaloneDoc);
     printWindow.document.close();
+  };
+
+  const handleAttachSavedProposalPdf = () => {
+    savedProposalPdfInputRef.current?.click();
+  };
+
+  const handleSavedProposalPdfSelected = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      toast.error("Please choose a PDF file.");
+      return;
+    }
+
+    file.isGeneratedProposal = true;
+    setFiles((prev) => [file, ...prev.filter((existing) => !existing?.isGeneratedProposal)]);
+    setCanAttachSavedPdf(false);
+    toast.success(`Attached ${file.name} to response files.`);
+  };
+
+  const createCurrentProposalPdf = () =>
+    generateProposalPdfFile({
+      html: proposalHtml,
+      estimationNumber:
+        selectedEstimation?.estimationNumber || rfqDetails?.projectNumber || "EST",
+      projectName:
+        selectedEstimation?.projectName || rfqDetails?.projectName || "Project",
+    });
+
+  const handleGenerateAndAttachPdf = async () => {
+    if (!proposalHtml || isGeneratingPdf) return;
+    if (selectedEstimationId && String(billingCycleValues.coPerHourPrice ?? "").trim() === "") {
+      toast.error("Please enter Extra Work Rate (/hour).");
+      return;
+    }
+    try {
+      setIsGeneratingPdf(true);
+      const pdfFile = await createCurrentProposalPdf();
+      setFiles((prev) => [
+        pdfFile,
+        ...prev.filter((file) => !file?.isGeneratedProposal),
+      ]);
+      toast.success(`Attached ${pdfFile.name} to response files.`);
+    } catch (error) {
+      console.error("Failed to generate proposal PDF:", error);
+      toast.error(error?.message || "Failed to generate proposal PDF.");
+    } finally {
+      setIsGeneratingPdf(false);
+    }
   };
 
   // Submit Handler
   const onSubmit = async (data) => {
+    if (selectedEstimationId && String(billingCycleValues.coPerHourPrice ?? "").trim() === "") {
+      toast.error("Please enter Extra Work Rate (/hour).");
+      return;
+    }
     let success = false;
     try {
       setLoading(true);
+      let submissionFiles = files;
+
+      if (selectedEstimationId && proposalHtml) {
+        setIsGeneratingPdf(true);
+        try {
+          const pdfFile = await createCurrentProposalPdf();
+          submissionFiles = [
+            pdfFile,
+            ...files.filter((file) => !file?.isGeneratedProposal),
+          ];
+          setFiles(submissionFiles);
+        } finally {
+          setIsGeneratingPdf(false);
+        }
+      }
 
       const userId = sessionStorage.getItem("userId") || ""; // assuming userId stored in session
       const userRole = sessionStorage.getItem("userRole")?.toLowerCase() || "";
@@ -440,14 +1197,25 @@ const ResponseModal = ({
         rfqId,
         userId,
         parentResponseId: data.parentResponseId || "",
-        files,
+        files: submissionFiles,
       };
       console.log(payload);
 
       // Convert to FormData
+      const rawSubject = String(payload.subject || "").trim();
+      const resolvedProjectName = String(
+        selectedEstimation?.projectName || rfqDetails?.projectName || "",
+      ).trim();
+      const fullSubject =
+        resolvedProjectName &&
+        rawSubject &&
+        !rawSubject.toLowerCase().includes(resolvedProjectName.toLowerCase())
+          ? `${rawSubject}${/[:\-–—]$/.test(rawSubject) ? " " : " - "}${resolvedProjectName}`
+          : rawSubject || resolvedProjectName;
+
       const formData = new FormData();
       formData.append("rfqId", payload.rfqId);
-      formData.append("subject", payload.subject || "");
+      formData.append("subject", fullSubject);
       formData.append("description", payload.description);
       formData.append("status", "OPEN");
       formData.append("wbtStatus", "OPEN");
@@ -467,8 +1235,8 @@ const ResponseModal = ({
       );
       formData.append("PageNumbers", payload.PageNumbers || "");
 
-      if (files.length > 0) {
-        files.forEach((file) => formData.append("files", file));
+      if (submissionFiles.length > 0) {
+        submissionFiles.forEach((file) => formData.append("files", file));
       }
 
       const fabricatorName = rfqDetails?.fabricator?.fabName || rfqDetails?.sender?.fabricator?.fabName || rfqDetails?.fabricatorName || "";
@@ -477,6 +1245,20 @@ const ResponseModal = ({
 
       reset();
       setFiles([]);
+      setSelectedEstimationId("");
+      setSelectedEstimation(null);
+      setFabAccountData(null);
+      accountLookupCacheRef.current.clear();
+      setProposalHtml("");
+      setHasCustomProposalEdits(false);
+      setBillingCycleMode("both");
+      setBillingCycleValues({
+        approvalPercentage: "",
+        fabricatPercentage: "",
+        coPerHourPrice: "",
+      });
+      setHasCustomBillingCycle(false);
+      lastAutoCoverRef.current = "";
       success = true;
     } catch (err) {
       console.error("Response submission failed:", err);
@@ -493,6 +1275,41 @@ const ResponseModal = ({
       onClose();
     }
   };
+
+  const activeProjectName = String(
+    selectedEstimation?.projectName || rfqDetails?.projectName || "",
+  ).trim();
+  const activeProposalId = getProposalId(selectedEstimation);
+  const attachedProposalFile = files.find((f) => f?.isGeneratedProposal);
+  const activeFabSources = selectedEstimation
+    ? getFabricatorCandidates(selectedEstimation, fabData)
+    : [];
+  const activeBillingTerms = resolveFabricatorBillingTerms(activeFabSources);
+  const activeCurrencySymbol =
+    (selectedEstimation?.fabricators?.currencyType ||
+      activeFabSources[0]?.currencyType ||
+      rfqDetails?.fabricator?.currencyType ||
+      "USD") === "INR"
+      ? "₹"
+      : "$";
+  const previewBillingHtml = buildBillingCycleHtml({
+    mode: billingCycleMode,
+    approvalPctText: formatCompactPct(
+      billingCycleValues.approvalPercentage,
+      activeBillingTerms.approvalPctText,
+    ),
+    fabricatPctText: formatCompactPct(
+      billingCycleValues.fabricatPercentage,
+      activeBillingTerms.fabricatPctText,
+    ),
+  });
+  const previewExtraWorkRateHtml = buildExtraWorkRateHtml({
+    currencySymbol: activeCurrencySymbol,
+    coRateShortText: formatCompactPct(
+      billingCycleValues.coPerHourPrice,
+      activeBillingTerms.coRateShortText,
+    ),
+  });
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[10002] p-4">
@@ -513,7 +1330,70 @@ const ResponseModal = ({
 
         <div className="overflow-y-auto flex-1 p-8 custom-scrollbar">
           <form className="space-y-10" onSubmit={handleSubmit(onSubmit)}>
-            
+            {/* Response Details Section */}
+            <section className="space-y-6">
+              <div className="flex items-center gap-4 border-b border-black pb-4">
+                <div className="w-1.5 h-6 bg-[#6bbd45] rounded-full" />
+                <h3 className="text-lg text-black uppercase">Response Details</h3>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs text-black uppercase">
+                  Subject *
+                </label>
+                <Controller
+                  name="subject"
+                  control={control}
+                  rules={{ required: "Subject is required" }}
+                  render={({ field }) => (
+                    <div className="flex items-center w-full h-14 border border-black rounded-md bg-white px-3 gap-2 focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-offset-2 transition duration-200">
+                      <input
+                        type="text"
+                        {...field}
+                        value={field.value || ""}
+                        placeholder={
+                          activeProjectName
+                            ? "Write prefix before project name (e.g. PROPOSAL FOR DESIGN AND DETAILING:)"
+                            : "Enter subject..."
+                        }
+                        className="flex-1 min-w-0 bg-transparent text-sm text-gray-700 placeholder-gray-400 focus:outline-none"
+                      />
+                      {activeProjectName && (
+                        <span className="shrink-0 px-3 py-1 rounded bg-gray-100 border border-gray-300 text-xs font-semibold text-black uppercase whitespace-nowrap">
+                          {activeProjectName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs text-black uppercase">
+                  Type
+                </label>
+                <Controller
+                  name="type"
+                  control={control}
+                  defaultValue=""
+                  render={({ field }) => (
+                    <Select
+                      name="type"
+                      options={[
+                        { label: "SELECT TYPE", value: "" },
+                        { label: "MTO", value: "MTO" },
+                        { label: "DETAILING", value: "DETAILING" },
+                      ]}
+                      value={field.value}
+                      onChange={(_, val) => field.onChange(val)}
+                      placeholder="Select Type"
+                      className="border border-black rounded-lg h-14 bg-white"
+                    />
+                  )}
+                />
+              </div>
+            </section>
+
             {/* Proposal Selection Section */}
             <section className="space-y-6">
               <div className="flex items-center gap-4 border-b border-black pb-4">
@@ -521,33 +1401,91 @@ const ResponseModal = ({
                 <h3 className="text-lg text-black uppercase">Proposal Details</h3>
               </div>
               
-              <div className="flex items-end gap-6">
-                <div className="flex-1 space-y-2">
-                  <label className="block text-xs text-black uppercase">
-                    Select Estimation for Proposal
-                  </label>
-                  <Select
-                    name="estimationId"
-                    options={estimations.map((est) => ({
-                      label: `${est.estimationNumber} - ${est.projectName}`,
-                      value: est.id,
-                    }))}
-                    value={selectedEstimationId}
-                    onChange={(_, val) => handleEstimationChange(val)}
-                    placeholder="Select an estimation..."
-                    className="border border-black rounded-lg h-14 bg-white"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handlePrint}
-                  disabled={!selectedEstimationId}
-                  className="flex items-center gap-2 px-8 h-14 bg-green-50 text-black border-2 border-[#6bbd45] rounded-lg hover:bg-green-100 transition-all text-sm uppercase disabled:opacity-50"
-                >
-                  <Printer className="w-5 h-5" />
-                  Print Proposal
-                </button>
+              <div className="space-y-2">
+                <label className="block text-xs text-black uppercase">
+                  Select Estimation for Proposal
+                </label>
+                <Select
+                  name="estimationId"
+                  options={estimations.map((est) => ({
+                    label: `${est.estimationNumber} - ${est.projectName}`,
+                    value: est.id,
+                  }))}
+                  value={selectedEstimationId}
+                  onChange={(_, val) => handleEstimationChange(val)}
+                  placeholder="Select an estimation..."
+                  className="border border-black rounded-lg h-14 bg-white"
+                />
               </div>
+
+              {/* Clean Proposal Action Bar */}
+              {selectedEstimationId && proposalHtml && (
+                <div className="bg-green-50/60 border border-[#6bbd45] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold uppercase text-gray-600">
+                        Active Proposal:
+                      </span>
+                      <span className="px-2.5 py-0.5 bg-white border border-black/20 rounded text-xs font-black text-black uppercase">
+                        {activeProposalId}
+                      </span>
+                      {hasCustomProposalEdits && (
+                        <span className="px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded text-[10px] font-bold uppercase">
+                          Edited
+                        </span>
+                      )}
+                    </div>
+                    {attachedProposalFile ? (
+                      <p className="text-xs font-semibold text-green-800 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#6bbd45] shrink-0" />
+                        Attached PDF: {attachedProposalFile.name}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-gray-600">
+                        Preview or edit the proposal, then click{" "}
+                        <strong>Generate &amp; Attach as PDF</strong>. The latest preview is also
+                        attached automatically when you submit.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsPreviewOpen(true)}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-black border border-black rounded-lg hover:bg-gray-50 transition-all text-xs font-bold uppercase cursor-pointer"
+                    >
+                      <Eye className="w-4 h-4" />
+                      View Full Proposal (PDF Preview)
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsEditorOpen(true)}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-black border border-black rounded-lg hover:bg-gray-50 transition-all text-xs font-bold uppercase cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                      Edit Proposal
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleGenerateAndAttachPdf}
+                      disabled={isGeneratingPdf}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#6bbd45] text-white border border-green-700 rounded-lg hover:bg-green-700 transition-all text-xs font-bold uppercase cursor-pointer disabled:opacity-60 shadow-sm"
+                    >
+                      {isGeneratingPdf ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <FilePlus2 className="w-4 h-4" />
+                      )}
+                      {isGeneratingPdf
+                        ? "Generating PDF..."
+                        : "Generate & Attach as PDF"}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Pricing Items Selection */}
               {selectedEstimationId && (
@@ -601,6 +1539,151 @@ const ResponseModal = ({
                   </div>
                 </div>
               )}
+
+              {/* Billing Cycle Selection */}
+              {selectedEstimationId && (
+                <div className="bg-white p-6 rounded-xl border border-black space-y-5">
+                  <div className="border-b border-black/10 pb-2">
+                    <h3 className="text-sm text-black uppercase">
+                      Billing Cycle
+                    </h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <label
+                      className={`flex items-center gap-3 p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                        billingCycleMode === "approval"
+                          ? "border-[#6bbd45] bg-green-50/70"
+                          : "border-black/20 hover:border-black/50 bg-white"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="billingCycleMode"
+                        value="approval"
+                        checked={billingCycleMode === "approval"}
+                        onChange={() => handleBillingCycleModeChange("approval")}
+                        className="w-4 h-4 accent-[#6bbd45] cursor-pointer"
+                      />
+                      <span className="text-sm font-medium text-black uppercase">
+                        Approval %
+                      </span>
+                    </label>
+
+                    <label
+                      className={`flex items-center gap-3 p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                        billingCycleMode === "both"
+                          ? "border-[#6bbd45] bg-green-50/70"
+                          : "border-black/20 hover:border-black/50 bg-white"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="billingCycleMode"
+                        value="both"
+                        checked={billingCycleMode === "both"}
+                        onChange={() => handleBillingCycleModeChange("both")}
+                        className="w-4 h-4 accent-[#6bbd45] cursor-pointer"
+                      />
+                      <span className="text-sm font-medium text-black uppercase">
+                        Approval % &amp; Fabrication %
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <label className="block text-[10px] text-black uppercase opacity-60">
+                        Approval (%) <span className="text-red-500">*</span>
+                      </label>
+                      <Input
+                        type="number"
+                        min="0"
+                        max="100"
+                        required
+                        value={billingCycleValues.approvalPercentage}
+                        onChange={(e) =>
+                          handleBillingCycleValueChange(
+                            "approvalPercentage",
+                            e.target.value,
+                          )
+                        }
+                        placeholder={activeBillingTerms.approvalPctText}
+                        className="h-12 border-black"
+                      />
+                    </div>
+
+                    {billingCycleMode === "both" && (
+                      <div className="space-y-2 animate-in fade-in slide-in-from-left-4 duration-300">
+                        <label className="block text-[10px] text-black uppercase opacity-60">
+                          Fabrication (%) <span className="text-red-500">*</span>
+                        </label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          required
+                          value={billingCycleValues.fabricatPercentage}
+                          onChange={(e) =>
+                            handleBillingCycleValueChange(
+                              "fabricatPercentage",
+                              e.target.value,
+                            )
+                          }
+                          placeholder={activeBillingTerms.fabricatPctText}
+                          className="h-12 border-black"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className="text-xs text-black/80 bg-gray-50 border border-black/15 rounded-lg px-4 py-3 leading-relaxed"
+                    dangerouslySetInnerHTML={{
+                      __html: `<strong>BILLING CYCLE:</strong> ${previewBillingHtml}`,
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Extra Work Rate Selection */}
+              {selectedEstimationId && (
+                <div className="bg-white p-6 rounded-xl border border-black space-y-5">
+                  <div className="border-b border-black/10 pb-2">
+                    <h3 className="text-sm text-black uppercase">
+                      Extra Work Rate
+                    </h3>
+                  </div>
+
+                  <div className="space-y-2 max-w-md">
+                    <label className="block text-[10px] text-black uppercase opacity-60">
+                      Extra Work Rate ({activeCurrencySymbol}/hour) <span className="text-red-500">*</span>
+                    </label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="any"
+                      required
+                      value={billingCycleValues.coPerHourPrice}
+                      onChange={(e) =>
+                        handleBillingCycleValueChange(
+                          "coPerHourPrice",
+                          e.target.value,
+                        )
+                      }
+                      placeholder={activeBillingTerms.coRateShortText}
+                      className="h-12 border-black"
+                    />
+                  </div>
+
+                  <div
+                    className="text-xs text-black/80 bg-gray-50 border border-black/15 rounded-lg px-4 py-3 leading-relaxed"
+                    dangerouslySetInnerHTML={{
+                      __html: `<strong>EXTRA WORK RATE:</strong> ${previewExtraWorkRateHtml}`,
+                    }}
+                  />
+                </div>
+              )}
             </section>
 
             {/* Message Content Section */}
@@ -609,49 +1692,7 @@ const ResponseModal = ({
                 <div className="w-1.5 h-6 bg-[#6bbd45] rounded-full" />
                 <h3 className="text-lg text-black uppercase">Message Content</h3>
               </div>
-              
-              <div className="space-y-2">
-                <label className="block text-xs text-black uppercase">
-                  Subject *
-                </label>
-                <Controller
-                  name="subject"
-                  control={control}
-                  rules={{ required: "Subject is required" }}
-                  render={({ field }) => (
-                    <Input
-                      type="text"
-                      {...field}
-                      value={field.value || ""}
-                      className="h-14 border-black"
-                    />
-                  )}
-                />
-              </div>
-  <div className="md:col-span-2 space-y-2">
-                  <label className="block text-xs text-black uppercase">
-                    Type
-                  </label>
-                  <Controller
-                    name="type"
-                    control={control}
-                    defaultValue=""
-                    render={({ field }) => (
-                      <Select
-                        name="type"
-                        options={[
-                          { label: "SELECT TYPE", value: "" },
-                          { label: "MTO", value: "MTO" },
-                          { label: "DETAILING", value: "DETAILING" }
-                        ]}
-                        value={field.value}
-                        onChange={(_, val) => field.onChange(val)}
-                        placeholder="Select Type"
-                        className="border border-black rounded-lg h-14 bg-white"
-                      />
-                    )}
-                  />
-                </div>
+
               <div className="space-y-2">
                 <label className="block text-xs text-black uppercase">
                   Message *
@@ -781,6 +1822,47 @@ const ResponseModal = ({
           </form>
         </div>
       </div>
+
+      <ProposalPreviewModal
+        isOpen={isPreviewOpen}
+        onClose={() => setIsPreviewOpen(false)}
+        proposalHtml={proposalHtml}
+        proposalId={activeProposalId}
+        onPrint={handlePrint}
+        onSavePdf={handlePrint}
+        onAttachSavedPdf={handleAttachSavedProposalPdf}
+        canAttachSavedPdf={canAttachSavedPdf}
+      />
+
+      <input
+        ref={savedProposalPdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="hidden"
+        onChange={handleSavedProposalPdfSelected}
+      />
+
+      <ProposalEditorModal
+        isOpen={isEditorOpen}
+        onClose={() => setIsEditorOpen(false)}
+        initialHtml={proposalHtml}
+        proposalId={activeProposalId}
+        onSave={(updatedHtml) => {
+          setProposalHtml(updatedHtml);
+          setHasCustomProposalEdits(true);
+          setIsEditorOpen(false);
+          toast.success(
+            "Proposal changes saved. Click 'Generate & Attach as PDF' to update the attachment.",
+          );
+        }}
+        onResetToTemplate={() => {
+          const fresh = generateProposalHtml(selectedEstimation, pricingItems);
+          setProposalHtml(fresh);
+          setHasCustomProposalEdits(false);
+          toast.info("Proposal reset to estimation template.");
+          return fresh;
+        }}
+      />
     </div>
   );
 };

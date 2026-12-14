@@ -68,7 +68,7 @@ const ProjectHoursStats = ({ projectStats, userRole }) => {
             </div>
             <div>
               <span className="text-sm font-bold text-black uppercase tracking-wider block">
-                Hours Completed
+                Project Hours
               </span>
             </div>
           </div>

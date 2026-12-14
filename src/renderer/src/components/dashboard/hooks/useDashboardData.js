@@ -63,27 +63,46 @@ const calculateHours = (task) => {
   return { allocated, worked }
 }
 
-const buildPersonalTaskMetrics = async (rawTasksData) => {
-  if (!rawTasksData) {
-    return {
-      tasks: [],
-      userStats: { ...initialUserStats },
-      projectNotes: []
-    }
-  }
+const extractSelfTaskList = (res) => {
+  const payload = res?.data ?? res
+  const list = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.tasks)
+      ? payload.tasks
+      : Array.isArray(payload?.result)
+        ? payload.result
+        : []
+  return list.map((task) => ({ ...task, taskType: 'SELF_TASK' }))
+}
 
-  const fetchedTasks = Array.isArray(rawTasksData)
-    ? rawTasksData
-    : typeof rawTasksData === 'object'
-      ? Object.values(rawTasksData || {})
-      : []
+const fetchNonCompletedSelfTasks = async () => {
+  try {
+    const response = await SelfTaskService.getSelfAssignedNotCompletedTasks()
+    return extractSelfTaskList(response)
+  } catch (error) {
+    console.error('Failed to load dashboard self tasks:', error)
+    return []
+  }
+}
+
+const buildPersonalTaskMetrics = async (rawTasksData, selfTaskList = []) => {
+  const fetchedTasks = !rawTasksData
+    ? []
+    : Array.isArray(rawTasksData)
+      ? rawTasksData
+      : typeof rawTasksData === 'object'
+        ? Object.values(rawTasksData || {})
+        : []
+
+  const safeSelfTasks = Array.isArray(selfTaskList) ? selfTaskList : []
+  const combinedTasks = [...fetchedTasks, ...safeSelfTasks]
 
   let totalAllocated = 0
   let totalWorked = 0
-  const completed = fetchedTasks.filter((t) => t.status === 'COMPLETED').length
+  const completed = combinedTasks.filter((t) => String(t?.status || '').toUpperCase() === 'COMPLETED').length
   const projectIds = new Set()
 
-  fetchedTasks.forEach((t) => {
+  combinedTasks.forEach((t) => {
     const { allocated, worked } = calculateHours(t)
     totalAllocated += allocated
     totalWorked += worked
@@ -91,9 +110,9 @@ const buildPersonalTaskMetrics = async (rawTasksData) => {
   })
 
   const stats = {
-    totalTasks: fetchedTasks.length,
+    totalTasks: combinedTasks.length,
     completedTasks: completed,
-    pendingTasks: fetchedTasks.length - completed,
+    pendingTasks: combinedTasks.length - completed,
     allocatedHours: totalAllocated,
     workedHours: totalWorked,
     projectsCount: projectIds.size,
@@ -294,7 +313,10 @@ export const useDashboardData = () => {
           )
         }
 
-        const responses = await Promise.all(requests)
+        const [responses, mappedSelfTasks] = await Promise.all([
+          Promise.all(requests),
+          fetchNonCompletedSelfTasks()
+        ])
 
         projectsRes = responses[0]
         allRfqsRes = responses[1]
@@ -562,12 +584,16 @@ export const useDashboardData = () => {
           invoices
         }
 
-        const personalTaskState = await buildPersonalTaskMetrics(myTasksRes?.data ?? myTasksRes)
+        const personalTaskState = await buildPersonalTaskMetrics(
+          myTasksRes?.data ?? myTasksRes,
+          mappedSelfTasks
+        )
 
         dispatch(
           setWbtDashboardData({
             cacheKey,
             adminData: nextAdminData,
+            selfTasks: mappedSelfTasks,
             ...(nextMemberStats !== undefined ? { memberStats: nextMemberStats } : {}),
             ...(opExecPendingApprovals > 0 && !resolvedUnapprovedCount
               ? { unapprovedListsCount: opExecPendingApprovals }
@@ -577,24 +603,12 @@ export const useDashboardData = () => {
         )
       } else {
         // Fetch Staff Data
-        const [response, selfTaskResponse] = await Promise.all([
+        const [response, mappedSelfTasks] = await Promise.all([
           Service.GetMyTask(),
-          SelfTaskService.getSelfAssignedNotCompletedTasks().catch((error) => {
-            console.error('Failed to load dashboard self tasks:', error)
-            return []
-          })
+          fetchNonCompletedSelfTasks()
         ])
-        const selfTaskPayload = selfTaskResponse?.data ?? selfTaskResponse
-        const selfTaskList = Array.isArray(selfTaskPayload)
-          ? selfTaskPayload
-          : Array.isArray(selfTaskPayload?.tasks)
-            ? selfTaskPayload.tasks
-            : Array.isArray(selfTaskPayload?.result)
-              ? selfTaskPayload.result
-              : []
-        const mappedSelfTasks = selfTaskList.map((task) => ({ ...task, taskType: 'SELF_TASK' }))
 
-        const personalTaskState = await buildPersonalTaskMetrics(response?.data)
+        const personalTaskState = await buildPersonalTaskMetrics(response?.data, mappedSelfTasks)
 
         dispatch(
           setWbtDashboardData({

@@ -12,6 +12,7 @@ import FetchWBSTemplate from './FetchWBSTemplate'
 import { setWBSForProject } from '../../../store/wbsSlice'
 import { getWbsTaskStage, normalizeWbsStage, WBS_STAGE_SEQUENCE } from './wbsStages'
 import { compareWbsBundleNames } from './wbsBundleOrder'
+import { getProjectWorkedSeconds } from '../../../utils/projectWorkedHours'
 
 const getBundleDisplayName = (bundle) =>
   bundle.name || bundle.bundle?.name || bundle.bundleKey || bundle.bundle?.bundleKey || ''
@@ -142,10 +143,7 @@ const AllWBS = ({ id, stage, selectedStage = 'ALL', onStageChange }) => {
           }
 
           const type = (task.wbsType || '').toLowerCase()
-          const workedSecs = (task.workingHourTask || []).reduce(
-            (s, w) => s + (Number(w.duration_seconds) || 0),
-            0
-          )
+          const workedSecs = getProjectWorkedSeconds(task)
           const workedMins = Math.round(workedSecs / 60)
 
           if (type.includes('checking')) {
@@ -167,10 +165,7 @@ const AllWBS = ({ id, stage, selectedStage = 'ALL', onStageChange }) => {
           bundleTimeTotals[bundleStageKey] = { worked: 0, allocated: 0 }
         }
 
-        bundleTimeTotals[bundleStageKey].worked += (task.workingHourTask || []).reduce(
-          (sum, entry) => sum + (Number(entry.duration_seconds) || 0),
-          0
-        )
+        bundleTimeTotals[bundleStageKey].worked += getProjectWorkedSeconds(task)
         bundleTimeTotals[bundleStageKey].allocated += parseAllocatedSeconds(
           task.allocationLog?.allocatedHours
         )
@@ -262,7 +257,7 @@ const AllWBS = ({ id, stage, selectedStage = 'ALL', onStageChange }) => {
     },
     {
       accessorKey: 'totalWorkedSeconds',
-      header: 'Worked (W)',
+      header: 'Project Hours (P)',
       cell: ({ row }) => (
         <span className="text-sm font-semibold text-green-700">
           {formatSecondsToTime(row.original.totalWorkedSeconds)} hrs

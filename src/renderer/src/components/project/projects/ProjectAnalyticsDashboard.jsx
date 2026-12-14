@@ -28,6 +28,7 @@ import {
   Cell,
 } from "recharts";
 import Service from "../../../api/Service";
+import { getProjectWorkedSeconds } from "../../../utils/projectWorkedHours";
 import { formatSeconds } from "../../../utils/timeUtils";
 
 const parseTimeToDecimal = (timeStr) => {
@@ -84,10 +85,7 @@ const ProjectAnalyticsDashboard = ({ projectId }) => {
   };
 
   const calculateWorkedSeconds = (task) => {
-    return (task.workingHourTask || []).reduce(
-      (sum, entry) => sum + ((entry.duration_seconds) || 0),
-      0,
-    );
+    return getProjectWorkedSeconds(task);
   };
 
   // Filtered Tasks
@@ -196,7 +194,7 @@ const ProjectAnalyticsDashboard = ({ projectId }) => {
   const COLORS = ["#6bbd45", "#374151", "#FFBB28", "#FF8042", "#8884d8"];
 
   const handleDownload = () => {
-    const headers = ["Task Name", "Type", "Assigned To", "Assigned Hours", "Worked Hours", "Status", "Created On"];
+    const headers = ["Task Name", "Type", "Assigned To", "Assigned Hours", "Project Hours", "Status", "Created On"];
     const rows = filteredTasks.map((t) => [
       t.name,
       t.wbsType || "Task",
@@ -238,7 +236,7 @@ const ProjectAnalyticsDashboard = ({ projectId }) => {
     const assignedHours = task.allocationLog?.allocatedHours
       ? parseTimeToDecimal(task.allocationLog.allocatedHours)
       : parseFloat(task.hours) || 0;
-    const workedHours = workedSeconds / 60;
+    const workedHours = workedSeconds / 3600;
     const isOverrun = workedHours > assignedHours && assignedHours > 0;
 
     return (
@@ -276,7 +274,7 @@ const ProjectAnalyticsDashboard = ({ projectId }) => {
           <span
             className={`px-2.5 py-1 rounded-none text-xs font-normal border border-black ${isOverrun ? "bg-red-50 text-black" : "bg-slate-50 text-black"}`}
           >
-            {formatSeconds(workedSeconds || 0)} Worked
+            {formatSeconds(workedSeconds || 0)} Project Hours
           </span>
         </div>
         <div className="flex items-center justify-end">
@@ -391,7 +389,7 @@ const ProjectAnalyticsDashboard = ({ projectId }) => {
         />
         <SummaryCard
           icon={<Layers className="text-black" size={20} />}
-          label="Worked Hours"
+          label="Project Hours"
           value={`${Math.round(filteredTasks.reduce((sum, t) => sum + calculateWorkedSeconds(t) / 3600, 0))}h`}
           color="green"
         />
@@ -421,7 +419,7 @@ const ProjectAnalyticsDashboard = ({ projectId }) => {
                 />
                 <Legend />
                 <Bar dataKey="assigned" name="Assigned Hours" fill="#374151" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="worked" name="Worked Hours" fill="#6bbd45" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="worked" name="Project Hours" fill="#6bbd45" radius={[0, 0, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -528,7 +526,7 @@ const ProjectAnalyticsDashboard = ({ projectId }) => {
                               Estimated
                             </p>
                             <p className="text-sm font-bold text-black uppercase tracking-wider flex justify-center">
-                              Worked
+                              Project Hours
                             </p>
                             <p className="text-sm font-bold text-black uppercase tracking-wider flex justify-end">
                               Status

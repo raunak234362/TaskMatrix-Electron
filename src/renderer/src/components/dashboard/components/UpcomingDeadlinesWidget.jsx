@@ -5,10 +5,14 @@ import { format } from 'date-fns'
 import DataTable from '../../ui/table'
 
 const UpcomingDeadlinesWidget = ({ tasks = [], onTaskClick }) => {
-  // Filter for pending tasks and sort by due date
+  // Filter for pending tasks and sort by due date (falling back to start_date for self tasks)
   const upcoming = tasks
     .filter((t) => t.status === 'ASSIGNED' || t.status === 'REWORK')
-    .sort((a, b) => new Date(a.due_date || a.endDate) - new Date(b.due_date || b.endDate))
+    .sort((a, b) => {
+      const da = new Date(a.due_date || a.endDate || a.start_date || 0).getTime() || 0
+      const db = new Date(b.due_date || b.endDate || b.start_date || 0).getTime() || 0
+      return da - db
+    })
     .slice(0, 10) // Show more in the popup list
 
   const columns = useMemo(() => [
@@ -18,7 +22,9 @@ const UpcomingDeadlinesWidget = ({ tasks = [], onTaskClick }) => {
       cell: ({ row }) => (
         <div className="flex flex-col min-w-0">
           <span className="text-sm font-semibold text-black truncate transition-colors">
-            {row.original.project?.name || row.original.estimation?.projectName || 'Untitled Project'}
+            {row.original.project?.name ||
+              row.original.estimation?.projectName ||
+              (row.original.taskType === 'SELF_TASK' ? 'Self Task' : 'Untitled Project')}
           </span>
           <span className="text-sm font-semibold text-black truncate">
             {row.original.name || 'Task Detail'}
@@ -30,10 +36,11 @@ const UpcomingDeadlinesWidget = ({ tasks = [], onTaskClick }) => {
       header: 'Due Date',
       accessorKey: 'due_date',
       cell: ({ row }) => {
-        const dueDate = row.original.due_date || row.original.endDate;
+        const dueDate = row.original.due_date || row.original.endDate || row.original.start_date;
+        const parsed = dueDate ? new Date(dueDate) : null;
         return (
           <span className="text-sm font-semibold text-black uppercase tracking-normal">
-            {dueDate ? format(new Date(dueDate), 'MMM dd, yyyy') : ''}
+            {parsed && !Number.isNaN(parsed.getTime()) ? format(parsed, 'MMM dd, yyyy') : '—'}
           </span>
         );
       },
@@ -58,7 +65,7 @@ const UpcomingDeadlinesWidget = ({ tasks = [], onTaskClick }) => {
               columns={columns} 
               data={upcoming} 
               pageSizeOptions={[5, 10, 25]} 
-              onRowClick={(row) => onTaskClick?.(row.id)}
+              onRowClick={(row) => onTaskClick?.(row.id, row)}
             />
           </div>
         ) : (

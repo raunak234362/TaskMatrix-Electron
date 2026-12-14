@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { getWbsTaskStage } from './wbsStages'
 import { compareWbsBundleNames } from './wbsBundleOrder'
+import { getProjectWorkedSeconds } from '../../../utils/projectWorkedHours'
 
 const WBS_CATEGORY_META = [
   { key: 'modelling', label: 'Modeling', color: 'bg-green-600', isChecking: false },
@@ -40,11 +41,7 @@ const formatDuration = (seconds) => {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
 }
 
-const getTaskSeconds = (task) =>
-  (task.workingHourTask || []).reduce(
-    (sum, entry) => sum + (Number(entry.duration_seconds) || 0),
-    0
-  )
+const getTaskSeconds = (task) => getProjectWorkedSeconds(task)
 
 const parseAllocatedSeconds = (value) => {
   if (!value || typeof value !== 'string') return 0
@@ -78,7 +75,7 @@ const TimeSummary = ({ worked, allocated, compact = false }) => (
       className={`rounded-md border border-green-100 bg-green-50 ${compact ? 'px-2 py-1' : 'px-2.5 py-1.5'}`}
     >
       <span className="block text-[10px] font-bold uppercase tracking-wide text-green-700">
-        W · Worked
+        P · Project
       </span>
       <span className="block whitespace-nowrap text-xs font-bold tabular-nums text-slate-800">
         {formatDuration(worked)} hrs
@@ -268,7 +265,7 @@ export default function WbsBreakdownPanel({
                         {tasks.length} {tasks.length === 1 ? 'task' : 'tasks'}
                       </p>
                       <p className="mt-0.5 whitespace-nowrap text-[10px] font-medium tabular-nums text-slate-500">
-                        <span className="text-green-700">W {formatDuration(totalWorked)}</span>
+                        <span className="text-green-700">P {formatDuration(totalWorked)}</span>
                         <span className="mx-1.5 text-slate-300">·</span>
                         <span className="text-blue-700">A {formatDuration(totalAllocated)}</span>
                       </p>

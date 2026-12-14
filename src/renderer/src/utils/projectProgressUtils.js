@@ -30,6 +30,29 @@ const RESOLVED_RFI_STATUSES = new Set([
   'COMPLETE'
 ])
 
+const RESOLVED_CO_STATUSES = new Set(['APPROVED', 'COMPLETED', 'COMPLETE', 'CLOSED'])
+
+export function getMilestoneStageGroup(stage) {
+  const normalized = String(stage || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+  if (normalized.includes('RIFA') || normalized === 'IFA' || normalized.startsWith('IFA')) {
+    return 'IFA'
+  }
+  if (normalized.includes('RIFC') || normalized === 'IFC' || normalized.startsWith('IFC')) {
+    return 'IFC'
+  }
+  if (
+    normalized === 'CO' ||
+    normalized === 'COR' ||
+    normalized.includes('CHANGEORDER')
+  ) {
+    return 'COR'
+  }
+  return 'OTHER'
+}
+
 export function isSubmittalCompletedForMilestone(milestoneId, submittalList = []) {
   const mId = String(milestoneId)
   return (submittalList || []).some((sub) => {
@@ -74,15 +97,16 @@ export function computeMilestoneProgress(ms, submittalList = []) {
   const totalTasks = validTasks.length
 
   let taskProgress = 0
+  let completedTasksCount = 0
   if (totalTasks > 0) {
-    const completedCount = validTasks.filter((t) => {
+    completedTasksCount = validTasks.filter((t) => {
       const s = String(t?.status || '').trim().toUpperCase().replace(/\s+/g, '_')
       return (
         COMPLETED_TASK_STATUSES.has(s) ||
         COMPLETED_TASK_STATUSES.has(String(t?.status || '').trim().toUpperCase())
       )
     }).length
-    taskProgress = Math.round((completedCount / totalTasks) * 100)
+    taskProgress = Math.round((completedTasksCount / totalTasks) * 100)
   }
 
   let timeProgress = 0
@@ -128,6 +152,8 @@ export function computeMilestoneProgress(ms, submittalList = []) {
     ...ms,
     progress: finalProgress,
     taskPercentage: taskProgress,
+    completedTasksCount,
+    totalTasksCount: totalTasks,
     timePercent: timeProgress,
     isCompleted: isCompleteStatus || finalProgress >= 100
   }
@@ -163,8 +189,15 @@ export function resolveRfiStatus(item) {
   return 'ANSWERED'
 }
 
-export function calculateOverallProjectProgress(milestones = [], submittalList = [], rfiList = []) {
+export function calculateOverallProjectProgress(
+  milestones = [],
+  submittalList = [],
+  rfiList = [],
+  options = {}
+) {
+  const { changeOrderCount = 0, changeOrderData = [], projectStage = '' } = options || {}
   const list = Array.isArray(milestones) ? milestones : []
+  const coList = Array.isArray(changeOrderData) ? changeOrderData : []
   const totalCount = list.length
 
   const computedMilestones = list.map((ms) => computeMilestoneProgress(ms, submittalList))
@@ -172,33 +205,139 @@ export function calculateOverallProjectProgress(milestones = [], submittalList =
   let completedCount = 0
   let inProgressCount = 0
   let pendingCount = 0
-  let totalPercentageSum = 0
-  let inProgressPercentageSum = 0
+
+  const completedMilestones = []
   const inProgressMilestones = []
+  const pendingMilestones = []
+  const allMilestones = []
+
+  const stageBuckets = {
+    IFA: [],
+    IFC: [],
+    COR: [],
+    OTHER: []
+  }
 
   computedMilestones.forEach((ms) => {
     const pct = ms.progress
-    totalPercentageSum += pct
+    const isDone = ms.isCompleted || pct >= 100
+    const category = isDone ? 'completed' : pct > 0 ? 'in_progress' : 'pending'
+    const stageGroup = getMilestoneStageGroup(ms.stage || projectStage)
 
-    if (ms.isCompleted || pct >= 100) {
+    const item = {
+      id: ms.id || ms._id,
+      name: ms.subject || ms.name || 'Milestone',
+      stage: ms.stage || projectStage || '—',
+      stageGroup,
+      percentage: pct,
+      remainingPercentage: Math.max(0, 100 - pct),
+      category,
+      isCompleted: isDone,
+      completedTasksCount: ms.completedTasksCount || 0,
+      totalTasksCount: ms.totalTasksCount || 0
+    }
+
+    allMilestones.push(item)
+    stageBuckets[stageGroup].push(item)
+
+    if (isDone) {
       completedCount += 1
+      completedMilestones.push(item)
     } else if (pct > 0) {
       inProgressCount += 1
-      inProgressPercentageSum += pct
-      inProgressMilestones.push({
-        id: ms.id || ms._id,
-        name: ms.subject || ms.name || 'Milestone',
-        percentage: pct
-      })
+      inProgressMilestones.push(item)
     } else {
       pendingCount += 1
+      pendingMilestones.push(item)
     }
   })
 
-  const overallPercent = totalCount === 0 ? 0 : Math.round(totalPercentageSum / totalCount)
-  const completedSegmentPercent = totalCount === 0 ? 0 : (completedCount / totalCount) * 100
-  const inProgressSegmentPercent =
-    totalCount === 0 ? 0 : (inProgressPercentageSum / (totalCount * 100)) * 100
+  const hasChangeOrder =
+    stageBuckets.COR.length > 0 ||
+    Number(changeOrderCount) > 0 ||
+    coList.length > 0 ||
+    getMilestoneStageGroup(projectStage) === 'COR'
+
+  const stageWeights = {
+    IFA: hasChangeOrder ? 55 : 70,
+    IFC: 30,
+    COR: hasChangeOrder ? 15 : 0
+  }
+
+  const avgBucketPercent = (items) => {
+    if (!items || items.length === 0) return 0
+    const sum = items.reduce((acc, m) => acc + m.percentage, 0)
+    return sum / items.length
+  }
+
+  // If OTHER milestones exist alongside recognized stage buckets, include them in fallback/IFA bucket;
+  // if NO recognized stage buckets exist at all, compute unweighted average across all milestones.
+  const hasAnyRecognizedStage =
+    stageBuckets.IFA.length > 0 ||
+    stageBuckets.IFC.length > 0 ||
+    stageBuckets.COR.length > 0
+
+  let completedSegmentPercent = 0
+  let inProgressSegmentPercent = 0
+  let ifaProgress = 0
+  let ifcProgress = 0
+  let corProgress = 0
+
+  if (!hasAnyRecognizedStage && !hasChangeOrder && allMilestones.length > 0) {
+    const share = 100 / allMilestones.length
+    allMilestones.forEach((m) => {
+      if (m.isCompleted) completedSegmentPercent += share
+      else if (m.percentage > 0) inProgressSegmentPercent += (share * m.percentage) / 100
+    })
+  } else {
+    const effectiveIfaItems =
+      stageBuckets.OTHER.length > 0
+        ? [...stageBuckets.IFA, ...stageBuckets.OTHER]
+        : stageBuckets.IFA
+
+    ifaProgress = Math.round(avgBucketPercent(effectiveIfaItems))
+    ifcProgress = Math.round(avgBucketPercent(stageBuckets.IFC))
+
+    if (stageBuckets.COR.length > 0) {
+      corProgress = Math.round(avgBucketPercent(stageBuckets.COR))
+    } else if (coList.length > 0) {
+      const resolvedCos = coList.filter((co) => {
+        const s = String(co?.status || '')
+          .trim()
+          .toUpperCase()
+          .replace(/\s+/g, '_')
+        return RESOLVED_CO_STATUSES.has(s) || co?.isCompleted === true
+      }).length
+      corProgress = Math.round((resolvedCos / coList.length) * 100)
+    }
+
+    const addBucketSegments = (bucketItems, weightPct) => {
+      if (!bucketItems.length || weightPct <= 0) return
+      const perItemWeight = weightPct / bucketItems.length
+      bucketItems.forEach((m) => {
+        if (m.isCompleted) {
+          completedSegmentPercent += perItemWeight
+        } else if (m.percentage > 0) {
+          inProgressSegmentPercent += (perItemWeight * m.percentage) / 100
+        }
+      })
+    }
+
+    addBucketSegments(effectiveIfaItems, stageWeights.IFA)
+    addBucketSegments(stageBuckets.IFC, stageWeights.IFC)
+
+    if (stageBuckets.COR.length > 0) {
+      addBucketSegments(stageBuckets.COR, stageWeights.COR)
+    } else if (hasChangeOrder && corProgress > 0) {
+      if (corProgress >= 100) completedSegmentPercent += stageWeights.COR
+      else inProgressSegmentPercent += (stageWeights.COR * corProgress) / 100
+    }
+  }
+
+  const overallPercent =
+    totalCount === 0 && !hasChangeOrder
+      ? 0
+      : Math.min(100, Math.round(completedSegmentPercent + inProgressSegmentPercent))
 
   const allMilestonesCompleted = totalCount > 0 && completedCount === totalCount
 
@@ -215,12 +354,46 @@ export function calculateOverallProjectProgress(milestones = [], submittalList =
   return {
     totalCount,
     overallPercent,
+    hasChangeOrder,
+    stageWeights,
+    stageBreakdown: [
+      {
+        key: 'IFA',
+        label: 'IFA / RIFA',
+        weight: stageWeights.IFA,
+        progress: ifaProgress,
+        count:
+          stageBuckets.IFA.length +
+          (hasAnyRecognizedStage ? stageBuckets.OTHER.length : 0)
+      },
+      {
+        key: 'IFC',
+        label: 'IFC / RIFC',
+        weight: stageWeights.IFC,
+        progress: ifcProgress,
+        count: stageBuckets.IFC.length
+      },
+      ...(hasChangeOrder
+        ? [
+            {
+              key: 'COR',
+              label: 'COR',
+              weight: stageWeights.COR,
+              progress: corProgress,
+              count: stageBuckets.COR.length || coList.length || Number(changeOrderCount) || 0
+            }
+          ]
+        : [])
+    ],
     completedCount,
     inProgressCount,
     pendingCount,
     completedSegmentPercent,
     inProgressSegmentPercent,
+    completedMilestones,
     inProgressMilestones,
+    pendingMilestones,
+    allMilestones,
     allMilestonesCompleted,
     pendingRfis,
     waitingForRfiResponse,

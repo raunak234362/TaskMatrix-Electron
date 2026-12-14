@@ -219,10 +219,22 @@ const WBTDashboard = () => {
   }, [upcomingMilestones, milestonesByProject, dispatch])
 
   const currentTask = useMemo(() => {
-    const normalizedTasks = Array.isArray(tasks) ? tasks : []
+    const normalizedTasks = [
+      ...(Array.isArray(tasks) ? tasks : []),
+      ...(Array.isArray(selfTasks) ? selfTasks : [])
+    ]
+
+    const activeTask = normalizedTasks.find((task) => {
+      const normalizedStatus = String(task?.status || '').toUpperCase()
+      return normalizedStatus === 'IN_PROGRESS' || normalizedStatus === 'BREAK' || normalizedStatus === 'ON_HOLD'
+    })
+
+    if (activeTask) {
+      return activeTask
+    }
 
     const highPriorityTask = normalizedTasks.find((task) => {
-      const normalizedStatus = task?.status?.toUpperCase()
+      const normalizedStatus = String(task?.status || '').toUpperCase()
       return isHighPriorityTask(task) && normalizedStatus !== 'COMPLETED' && normalizedStatus !== 'IN_REVIEW'
     })
 
@@ -230,17 +242,8 @@ const WBTDashboard = () => {
       return highPriorityTask
     }
 
-    const activeTask = normalizedTasks.find((task) => {
-      const normalizedStatus = task?.status?.toUpperCase()
-      return normalizedStatus === 'IN_PROGRESS' || normalizedStatus === 'BREAK'
-    })
-
-    if (activeTask) {
-      return activeTask
-    }
-
     return normalizedTasks.find((task) => isFallbackTask(task)) || null
-  }, [tasks])
+  }, [tasks, selfTasks])
 
   const getGreeting = () => {
     const hour = new Date().getHours()
@@ -514,7 +517,17 @@ const WBTDashboard = () => {
                   </button>
                 </div>
                 <div className="px-6 pb-6">
-                  <UpcomingDeadlinesWidget tasks={tasks} onTaskClick={(id) => { setDetailTaskId(id); setShowDeadlinesPopup(false); }} />
+                  <UpcomingDeadlinesWidget
+                    tasks={[...(Array.isArray(tasks) ? tasks : []), ...(Array.isArray(selfTasks) ? selfTasks : [])]}
+                    onTaskClick={(taskId, clickedTask) => {
+                      if (clickedTask?.taskType === 'SELF_TASK') {
+                        setDetailSelfTaskId(clickedTask.id ?? clickedTask._id ?? taskId)
+                      } else {
+                        setDetailTaskId(taskId)
+                      }
+                      setShowDeadlinesPopup(false)
+                    }}
+                  />
                 </div>
               </div>
             </div>

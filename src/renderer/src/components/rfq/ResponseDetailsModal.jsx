@@ -566,8 +566,25 @@ const ResponseDetailsModal = ({
             )}
 
             {/* Main Message Content */}
+            <style>{`
+              .response-proposal-preview .proposal-doc-wrapper {
+                min-width: max-content;
+                margin: 0 auto;
+              }
+              .response-proposal-preview .proposal-page {
+                max-width: none !important;
+                min-height: 297mm !important;
+                height: auto !important;
+                overflow: visible !important;
+                flex-shrink: 0;
+              }
+            `}</style>
             <div
-              className="text-black py-2 prose prose-sm max-w-none font-medium"
+              className={`response-proposal-preview text-black py-2 font-medium overflow-x-auto ${
+                String(localResponse.description || "").includes("proposal-doc-wrapper")
+                  ? ""
+                  : "prose prose-sm max-w-none"
+              }`}
               dangerouslySetInnerHTML={{ __html: localResponse.description }}
             />
           </div>

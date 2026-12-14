@@ -4,8 +4,6 @@ import { createPortal } from 'react-dom'
 import DataTable from '../../ui/table'
 
 const ProjectListModal = ({ isOpen, onClose, status = '', projects, onProjectSelect }) => {
-  if (!isOpen) return null
-
   const projectRows = useMemo(() => (Array.isArray(projects) ? projects : []), [projects])
 
   // Filter states matching snapshot
@@ -18,6 +16,17 @@ const ProjectListModal = ({ isOpen, onClose, status = '', projects, onProjectSel
   const [fabSearchQuery, setFabSearchQuery] = useState('')
   const [isFabDropdownOpen, setIsFabDropdownOpen] = useState(false)
   const fabDropdownRef = useRef(null)
+
+  useEffect(() => {
+    if (isOpen) {
+      setSearchTerm('')
+      setSelectedManager('All Managers')
+      setSelectedFabricator('ALL FABRICATORS')
+      setSelectedStage('All Stages')
+      setFabSearchQuery('')
+      setIsFabDropdownOpen(false)
+    }
+  }, [isOpen, status, projects])
 
   // Close fabricator dropdown on outside click
   useEffect(() => {
@@ -192,6 +201,8 @@ const ProjectListModal = ({ isOpen, onClose, status = '', projects, onProjectSel
       }
     }
   ]
+
+  if (!isOpen) return null
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">

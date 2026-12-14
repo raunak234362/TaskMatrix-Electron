@@ -49,6 +49,104 @@ class ProjectService {
     }
   }
 
+  // Fetch all pages of projects respecting the backend max limit of 50 per request
+  static async GetAllProjectsAllPages({
+    search,
+    managerName,
+    fabricatorName,
+    stage,
+    startDate,
+    endDate,
+    pageSize = 50
+  } = {}) {
+    const safeLimit = Math.min(50, Math.max(1, Number(pageSize) || 50))
+    const extractList = (res) => {
+      if (!res) return []
+      if (Array.isArray(res)) return res
+      if (Array.isArray(res.data)) return res.data
+      if (Array.isArray(res.data?.data)) return res.data.data
+      return []
+    }
+    const extractMeta = (res) =>
+      res?.meta || res?.pagination || res?.data?.meta || res?.data?.pagination || {}
+
+    const firstRes = await this.GetAllProjects(
+      1,
+      safeLimit,
+      search,
+      managerName,
+      fabricatorName,
+      stage,
+      startDate,
+      endDate
+    )
+    const allItems = [...extractList(firstRes)]
+    const meta = extractMeta(firstRes)
+    const totalPages =
+      Number(meta.totalPages || meta.total_pages) ||
+      (Number(meta.total) ? Math.ceil(Number(meta.total) / safeLimit) : 0)
+
+    if (totalPages > 1) {
+      for (let startPage = 2; startPage <= totalPages; startPage += 5) {
+        const endPage = Math.min(totalPages, startPage + 4)
+        const batchPages = Array.from(
+          { length: endPage - startPage + 1 },
+          (_, idx) => startPage + idx
+        )
+        const batchResponses = await Promise.all(
+          batchPages.map((p) =>
+            this.GetAllProjects(
+              p,
+              safeLimit,
+              search,
+              managerName,
+              fabricatorName,
+              stage,
+              startDate,
+              endDate
+            )
+          )
+        )
+        batchResponses.forEach((res) => {
+          allItems.push(...extractList(res))
+        })
+      }
+    } else if (!totalPages && allItems.length === safeLimit) {
+      for (let page = 2; page <= 100; page += 1) {
+        const nextRes = await this.GetAllProjects(
+          page,
+          safeLimit,
+          search,
+          managerName,
+          fabricatorName,
+          stage,
+          startDate,
+          endDate
+        )
+        const pageItems = extractList(nextRes)
+        allItems.push(...pageItems)
+        if (pageItems.length < safeLimit) break
+      }
+    }
+
+    const seen = new Set()
+    const deduped = []
+    for (const item of allItems) {
+      const id = item?.id ?? item?._id
+      if (id !== undefined && id !== null) {
+        const key = String(id)
+        if (seen.has(key)) continue
+        seen.add(key)
+      }
+      deduped.push(item)
+    }
+
+    return {
+      status: firstRes?.status || 'success',
+      data: deduped
+    }
+  }
+
   // Get Project By ID
   static async GetProjectById(id) {
     try {

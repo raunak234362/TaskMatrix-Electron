@@ -151,7 +151,7 @@ const StaffDashboardView = ({
                                 <span className="text-sm font-semibold text-black uppercase tracking-normal">Upcoming Assigned Task Deadlines</span>
                             </div>
                             <span className="text-3xl font-black text-blue-600 tracking-tighter">
-                                {tasks.filter(t => t.status === 'ASSIGNED' || t.status === 'REWORK').length}
+                                {[...(Array.isArray(tasks) ? tasks : []), ...(Array.isArray(selfTasks) ? selfTasks : [])].filter(t => t.status === 'ASSIGNED' || t.status === 'REWORK').length}
                             </span>
                         </div>
                     </div>

@@ -15,6 +15,8 @@ const UpdateStatusModal = ({ taskId, currentStatus, hasUnacknowledgedComments, o
         { label: "Pending", value: "PENDING", icon: <AlertCircle className="w-4 h-4" /> },
         { label: "Absent", value: "ABSENT", icon: <AlertCircle className="w-4 h-4" /> },
         { label: "Wrong Allocation", value: "WRONG_ALLOCATION", icon: <AlertCircle className="w-4 h-4" /> },
+        { label: "User Fault", value: "USER_FAULT", icon: <AlertCircle className="w-4 h-4" /> },
+        { label: "Technical Issue", value: "TECHNICAL_ISSUE", icon: <AlertCircle className="w-4 h-4" /> },
         { label: "Rework", value: "REWORK", icon: <AlertCircle className="w-4 h-4" /> },
     ];
 

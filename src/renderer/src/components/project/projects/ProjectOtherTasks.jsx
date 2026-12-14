@@ -1,6 +1,7 @@
 import React from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { formatSeconds } from '../../../utils/timeUtils'
+import { getProjectWorkedSeconds } from '../../../utils/projectWorkedHours'
 
 const STATUS_MAP = {
   completed: 'bg-green-100 text-green-700 border-green-200',
@@ -29,7 +30,7 @@ const ProjectOtherTasks = ({
     <div className="mt-12">
       <div className="pb-3 border-b border-gray-200 flex items-center gap-2 mb-4">
         <h4 className="text-sm font-semibold uppercase tracking-normal text-black">
-          Other Tasks &mdash; Logged Time
+          Other Tasks &mdash; Project Time
         </h4>
         <span className="ml-auto text-sm text-black font-semibold uppercase tracking-normal">
           {totalTaskCount} tasks
@@ -39,12 +40,7 @@ const ProjectOtherTasks = ({
       <div className="divide-y divide-gray-100">
         {Object.entries(otherTasksByBundle).map(([bundleKey, tasks]) => {
           const bundleTotalSeconds = tasks.reduce(
-            (sum, t) =>
-              sum +
-              (t.workingHourTask || []).reduce(
-                (s, w) => s + (w.duration_seconds || 0),
-                0
-              ),
+            (sum, task) => sum + getProjectWorkedSeconds(task),
             0
           )
 
@@ -103,10 +99,7 @@ const ProjectOtherTasks = ({
                             ? `${task.assignedTo.firstName || ''} ${task.assignedTo.lastName || ''}`.trim()
                             : 'Unassigned'
 
-                        const taskSeconds = (task.workingHourTask || []).reduce(
-                          (s, w) => s + (w.duration_seconds || 0),
-                          0
-                        )
+                        const taskSeconds = getProjectWorkedSeconds(task)
 
                         const sc =
                           STATUS_MAP[(task.status || '').toLowerCase()] ||

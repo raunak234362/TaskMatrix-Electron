@@ -1,7 +1,7 @@
 /* eslint-disable prettier/prettier */
-import { app, shell, BrowserWindow, Notification, ipcMain, session, powerMonitor, dialog } from 'electron'
+import { app, shell, BrowserWindow, Notification, ipcMain, session, powerMonitor, dialog, clipboard } from 'electron'
 import { basename, join } from 'path'
-import { writeFile } from 'fs/promises'
+import { writeFile, unlink } from 'fs/promises'
 import { tmpdir } from 'os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -369,6 +369,64 @@ ipcMain.handle('export-invoice-pdf', async (event, { html, filename }) => {
     return { success: false, error: error.message || 'Failed to export invoice PDF' }
   } finally {
     if (!pdfWindow.isDestroyed()) pdfWindow.destroy()
+  }
+})
+
+ipcMain.handle('save-proposal-pdf', async (event, { html, filename }) => {
+  if (typeof html !== 'string' || !html.trim()) {
+    return { success: false, error: 'Proposal content is empty' }
+  }
+
+  const safeFilename = basename(String(filename || 'Proposal.pdf'))
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/\.pdf$/i, '')
+  const finalFilename = `${safeFilename || 'Proposal'}.pdf`
+  const defaultPath = join(app.getPath('downloads'), finalFilename)
+  const parentWindow = BrowserWindow.fromWebContents(event.sender)
+  const saveResult = await dialog.showSaveDialog(parentWindow, {
+    title: 'Save Proposal as PDF',
+    defaultPath,
+    filters: [{ name: 'PDF', extensions: ['pdf'] }]
+  })
+
+  if (saveResult.canceled || !saveResult.filePath) {
+    return { canceled: true }
+  }
+
+  const tempHtmlPath = join(tmpdir(), `proposal-${Date.now()}-${Math.random().toString(36).slice(2)}.html`)
+  const pdfWindow = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: true }
+  })
+
+  try {
+    await writeFile(tempHtmlPath, html, 'utf8')
+    await pdfWindow.loadFile(tempHtmlPath)
+    await pdfWindow.webContents.executeJavaScript('document.fonts && document.fonts.ready').catch(() => {})
+    const pdf = await pdfWindow.webContents.printToPDF({
+      pageSize: 'A4',
+      printBackground: true,
+      preferCSSPageSize: true,
+      margins: { top: 0, bottom: 0, left: 0, right: 0 }
+    })
+    await writeFile(saveResult.filePath, pdf)
+    try {
+      clipboard.writeText(saveResult.filePath)
+    } catch {
+      // Ignore clipboard write failure on restricted environments
+    }
+    return {
+      success: true,
+      filePath: saveResult.filePath,
+      fileName: basename(saveResult.filePath),
+      base64: Buffer.from(pdf).toString('base64')
+    }
+  } catch (error) {
+    console.error('Error saving proposal PDF:', error)
+    return { success: false, error: error.message || 'Failed to save proposal PDF' }
+  } finally {
+    if (!pdfWindow.isDestroyed()) pdfWindow.destroy()
+    await unlink(tempHtmlPath).catch(() => {})
   }
 })
 

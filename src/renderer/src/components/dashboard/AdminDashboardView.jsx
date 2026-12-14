@@ -228,6 +228,7 @@ const AdminDashboardView = ({
     userStats,
     loading,
     tasks,
+    selfTasks = [],
     projectNotes,
     userRole,
     currentTask,
@@ -240,6 +241,7 @@ const AdminDashboardView = ({
         handleProjectStatClick,
         handleActionClick,
         setDetailTaskId,
+        setDetailSelfTaskId,
         setShowSubmittalsPopup,
         setShowDeadlinesPopup,
         setShowNotesPopup,
@@ -281,12 +283,19 @@ const AdminDashboardView = ({
 
             {/* Row 2: Priority Header Row */}
             <div className="relative">
-                <div className={`grid grid-cols-1 sm:grid-cols-2 ${userRole === 'project_manager_officer' || userRole === 'operation_executive' ? 'lg:grid-cols-3' : 'lg:grid-cols-2 2xl:grid-cols-5'} gap-4 lg:gap-6 relative z-10`}>
-                    {/* 1. Priority Focus - Hidden for PMO, OE, and Admin */}
-                    {userRole !== 'project_manager_officer' && userRole !== 'operation_executive' && userRole !== 'admin' && userRole !=='deputy_manager' && (
+                <div className={`grid grid-cols-1 sm:grid-cols-2 ${userRole === 'project_manager_officer' ? 'lg:grid-cols-3' : 'lg:grid-cols-2 2xl:grid-cols-5'} gap-4 lg:gap-6 relative z-10`}>
+                    {/* 1. Priority Focus - Hidden for PMO, Deputy Manager, and Admin */}
+                    {userRole !== 'project_manager_officer' && userRole !== 'admin' && userRole !== 'deputy_manager' && (
                         <div
                             className="bg-green-50/60 p-4 rounded-lg border border-gray-300 shadow-sm flex flex-col justify-between hover:shadow-md transition-all cursor-pointer hover:-translate-y-1 group"
-                            onClick={() => currentTask && setDetailTaskId(currentTask.id)}
+                            onClick={() => {
+                                if (!currentTask) return
+                                if (currentTask.taskType === 'SELF_TASK') {
+                                    setDetailSelfTaskId?.(currentTask.id ?? currentTask._id)
+                                } else {
+                                    setDetailTaskId(currentTask.id)
+                                }
+                            }}
                         >
                             <div className="flex items-center justify-between mb-4">
                                 <div className="flex items-center gap-3">
@@ -304,7 +313,9 @@ const AdminDashboardView = ({
                             </div>
                             <div className="flex-1 mt-auto">
                                 <h3 className="text-base font-black text-gray-900 line-clamp-1 group-hover:text-primary transition-colors">
-                                    {currentTask?.project?.name || 'No Active Task'}
+                                    {currentTask
+                                        ? currentTask.project?.name || (currentTask.taskType === 'SELF_TASK' ? 'Self Task' : 'Active Task')
+                                        : 'No Active Task'}
                                 </h3>
                                 <p className="text-[12px] text-gray-500 font-bold uppercase mt-1">
                                     {currentTask?.name || 'Ready to start'}
@@ -313,8 +324,8 @@ const AdminDashboardView = ({
                         </div>
                     )}
 
-                    {/* 2. Upcoming Deadlines Trigger - Hidden for PMO, OE, and Admin */}
-                    {userRole !== 'project_manager_officer' && userRole !== 'operation_executive' && userRole !== 'admin' && userRole !=='deputy_manager' && (
+                    {/* 2. Upcoming Deadlines Trigger - Hidden for PMO, Deputy Manager, and Admin */}
+                    {userRole !== 'project_manager_officer' && userRole !== 'admin' && userRole !== 'deputy_manager' && (
                         <div
                             className="bg-green-50/60 p-4 rounded-lg border border-gray-500 shadow-sm flex flex-col justify-center hover:shadow-md transition-all cursor-pointer hover:-translate-y-1 group min-h-[100px]"
                             onClick={() => setShowDeadlinesPopup(true)}
@@ -327,7 +338,7 @@ const AdminDashboardView = ({
                                     <span className="text-sm font-black text-gray-700 uppercase tracking-wide">Upcoming Assigned Task Deadlines</span>
                                 </div>
                                 <span className="text-2xl font-black text-blue-600 tracking-tighter">
-                                    {tasks.filter(t => t.status === 'ASSIGNED' || t.status === 'REWORK').length}
+                                    {[...(Array.isArray(tasks) ? tasks : []), ...(Array.isArray(selfTasks) ? selfTasks : [])].filter(t => t.status === 'ASSIGNED' || t.status === 'REWORK').length}
                                 </span>
                             </div>
                         </div>
@@ -444,8 +455,8 @@ const AdminDashboardView = ({
             )}
 
 
-            {/* Row 3: User Stats (Compressed) - Hidden for OE */}
-            {userRole !== 'operation_executive' && userRole !=='deputy_manager' && userRole !== 'admin' && (
+            {/* Row 3: User Stats (Compressed) */}
+            {userRole !== 'deputy_manager' && userRole !== 'admin' && (
                 <UserStatsWidget stats={userStats} loading={loading} userRole={userRole} />
             )}
 
