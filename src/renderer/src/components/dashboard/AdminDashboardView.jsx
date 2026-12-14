@@ -36,6 +36,35 @@ const StatCard = ({ label, value, icon: Icon, onClick, iconPadding = 'p-3', valu
     </div>
 )
 
+const COMPLETED_MTO_STATUSES = new Set([
+    'AWARDED',
+    'SUBMITTED',
+    'WBT_SUBMITTED',
+    'COMPLETED',
+    'COMPLETE'
+])
+
+const isEnabled = (value) => value === true || value === 1 || String(value).trim().toLowerCase() === 'true'
+const hasMTOValue = (value) =>
+    value !== null &&
+    value !== undefined &&
+    value !== false &&
+    value !== 0 &&
+    !['', 'false', '0'].includes(String(value).trim().toLowerCase())
+
+const isMTO = (rfq) =>
+    isEnabled(rfq.MTOManual) ||
+    isEnabled(rfq.mtoStickModelEnabled) ||
+    isEnabled(rfq.isMTOStickModel) ||
+    hasMTOValue(rfq.MTOStickModel) ||
+    hasMTOValue(rfq.MTOValue)
+
+const normalizeRFQStatus = (status) => String(status || '').trim().toUpperCase().replace(/[\s-]+/g, '_')
+const isCompletedMTO = (rfq) =>
+    [rfq.status, rfq.wbtStatus].some((status) =>
+        COMPLETED_MTO_STATUSES.has(normalizeRFQStatus(status))
+    )
+
 // ─── Operation Executive MTO Section ─────────────────────────────────────────
 const OperationExecutiveMTOSection = ({ allRfqs = [], invoices = [], onRFQClick }) => {
     const [stats, setStats] = useState({
@@ -51,16 +80,12 @@ const OperationExecutiveMTOSection = ({ allRfqs = [], invoices = [], onRFQClick 
         // Upcoming MTOs — not yet awarded/closed
         const upcomingMTOs = rfqs
             .filter(r => {
-                const isMTO = r.MTOManual || r.mtoStickModelEnabled || r.isMTOStickModel || r.MTOStickModel
-                const status = (r.status || '').toUpperCase()
-                const wbtStatus = (r.wbtStatus || '').toUpperCase()
-                return isMTO &&
-                    status !== 'AWARDED' &&
+                const status = normalizeRFQStatus(r.status)
+                const wbtStatus = normalizeRFQStatus(r.wbtStatus)
+                return isMTO(r) &&
+                    !isCompletedMTO(r) &&
                     status !== 'CLOSED' &&
-                    status !== 'WBT_SUBMITTED' &&
-                    wbtStatus !== 'AWARDED' &&
-                    wbtStatus !== 'CLOSED' &&
-                    wbtStatus !== 'WBT_SUBMITTED'
+                    wbtStatus !== 'CLOSED'
             })
             .sort((a, b) => {
                 const dA = a.estimationDate ? new Date(a.estimationDate).getTime() : Infinity
@@ -70,10 +95,10 @@ const OperationExecutiveMTOSection = ({ allRfqs = [], invoices = [], onRFQClick 
         setRecentRFQs(upcomingMTOs)
 
         // MTO Stats
-        const mtoRfqs = rfqs.filter(r => r.MTOManual || r.mtoStickModelEnabled || r.isMTOStickModel || r.MTOStickModel)
+        const mtoRfqs = rfqs.filter(isMTO)
         const totalMTO = mtoRfqs.length
-        const awardedMTO = mtoRfqs.filter(r => r.status === 'AWARDED' || r.wbtStatus === 'AWARDED').length
-        const pendingMTO = mtoRfqs.filter(r => r.status !== 'AWARDED' && r.wbtStatus !== 'AWARDED').length
+        const awardedMTO = mtoRfqs.filter(isCompletedMTO).length
+        const pendingMTO = mtoRfqs.filter(r => !isCompletedMTO(r)).length
 
         setStats({ totalMTO, awardedMTO, pendingMTO })
     }, [allRfqs])
@@ -82,9 +107,9 @@ const OperationExecutiveMTOSection = ({ allRfqs = [], invoices = [], onRFQClick 
         const rfqs = Array.isArray(allRfqs) ? allRfqs : []
         let data = []
         let title = ''
-        if (type === 'ALL_MTO') { data = rfqs.filter(r => r.MTOManual || r.mtoStickModelEnabled || r.isMTOStickModel || r.MTOStickModel); title = 'All MTO RFQs' }
-        else if (type === 'COMPLETED_MTO') { data = rfqs.filter(r => (r.MTOManual || r.mtoStickModelEnabled || r.isMTOStickModel || r.MTOStickModel) && (r.status === 'AWARDED' || r.wbtStatus === 'AWARDED')); title = 'Completed MTOs' }
-        else if (type === 'PENDING_MTO') { data = rfqs.filter(r => (r.MTOManual || r.mtoStickModelEnabled || r.isMTOStickModel || r.MTOStickModel) && r.status !== 'AWARDED' && r.wbtStatus !== 'AWARDED'); title = 'Ongoing MTOs' }
+        if (type === 'ALL_MTO') { data = rfqs.filter(isMTO); title = 'All MTO RFQs' }
+        else if (type === 'COMPLETED_MTO') { data = rfqs.filter(r => isMTO(r) && isCompletedMTO(r)); title = 'Completed MTOs' }
+        else if (type === 'PENDING_MTO') { data = rfqs.filter(r => isMTO(r) && !isCompletedMTO(r)); title = 'Ongoing MTOs' }
         else if (type === 'ALL_RFQ') { data = rfqs.filter(r => r.connectionDesign || r.customerDesign || r.detailingMain || r.detailingMisc || r.miscDesign); title = 'All Detailing RFQs' }
         else if (type === 'AWARDED_RFQ') { data = rfqs.filter(r => (r.connectionDesign || r.customerDesign || r.detailingMain || r.detailingMisc || r.miscDesign) && (r.status === 'AWARDED' || r.wbtStatus === 'AWARDED')); title = 'Awarded RFQs' }
         else if (type === 'PENDING_RFQ') { data = rfqs.filter(r => (r.connectionDesign || r.customerDesign || r.detailingMain || r.detailingMisc || r.miscDesign) && r.status !== 'AWARDED' && r.wbtStatus !== 'AWARDED'); title = 'Pending RFQs' }

@@ -27,6 +27,28 @@ const extractDataList = (res) => {
   return []
 }
 
+const fetchAllRFQPages = async () => {
+  const pageSize = 10
+  const rfqs = []
+
+  for (let page = 1; page <= 100; page += 1) {
+    const response = await Service.FetchAllRFQ(page, pageSize)
+    const pageRfqs = extractDataList(response)
+    rfqs.push(...pageRfqs)
+
+    const pagination =
+      response?.data?.pagination ||
+      response?.data?.meta ||
+      response?.pagination ||
+      response?.meta ||
+      {}
+    const totalPages = Number(pagination.totalPages || pagination.total_pages || 0)
+    if (totalPages ? page >= totalPages : pageRfqs.length < pageSize) break
+  }
+
+  return rfqs
+}
+
 const parseDurationToHours = (duration) => {
   if (!duration) return 0
   if (typeof duration === 'number') return duration
@@ -236,7 +258,7 @@ export const useDashboardData = () => {
 
         const requests = [
           Service.GetAllProjects(1, 10000),
-          Service.FetchAllRFQ(),
+          userRole === 'operation_executive' ? fetchAllRFQPages() : Service.FetchAllRFQ(),
           Service.GetAllInvoice(),
           Service.GetMyTask()
         ]
