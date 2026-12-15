@@ -304,7 +304,7 @@ const AllActiveTask = () => {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <DateFilter dateFilter={dateFilter} setDateFilter={setDateFilter} align="right" />
+            <DateFilter dateFilter={dateFilter} setDateFilter={setDateFilter} />
           </div>
         </div>
       </div>

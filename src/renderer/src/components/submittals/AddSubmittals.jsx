@@ -9,7 +9,10 @@ import MultipleFileUpload from "../fields/MultipleFileUpload";
 import SectionTitle from "../ui/SectionTitle";
 import Service from "../../api/Service";
 
-import RichTextEditor from "../fields/RichTextEditor";
+import {
+  SubmittalDescriptionBuilder,
+  SubmittalNotesBuilder,
+} from "./SubmittalContentBuilder";
 import { truncateWords } from "../../utils/stringUtils";
 
 const AddSubmittal = ({ project, initialData, onSuccess, submittalData = [] }) => {
@@ -79,7 +82,7 @@ const AddSubmittal = ({ project, initialData, onSuccess, submittalData = [] }) =
     fetchMileStone();
   }, [project.id, project._id]);
 
-  const { register, handleSubmit, control, setValue, reset } = useForm({
+  const { register, handleSubmit, control, setValue, watch, reset } = useForm({
     defaultValues: {
       subject: initialData?.subject || "",
       stage: initialData?.stage || "",
@@ -95,6 +98,8 @@ const AddSubmittal = ({ project, initialData, onSuccess, submittalData = [] }) =
     initialData?.description || "",
   );
   const [notes, setNotes] = useState(initialData?.notes || "");
+  const [recipientGreeting, setRecipientGreeting] = useState("");
+  const [resetTrigger, setResetTrigger] = useState(0);
   const [files, setFiles] = useState([]);
   const [cdEngineers, setCdEngineers] = useState([]);
   const [fetchingEngineers, setFetchingEngineers] = useState(false);
@@ -365,6 +370,8 @@ const AddSubmittal = ({ project, initialData, onSuccess, submittalData = [] }) =
       await fetchMileStone();
       setDescription("");
       setNotes("");
+      setRecipientGreeting("");
+      setResetTrigger((n) => n + 1);
       setFiles([]);
       onSuccess?.();
     } catch (err) {
@@ -447,9 +454,9 @@ const AddSubmittal = ({ project, initialData, onSuccess, submittalData = [] }) =
                   field.onChange(options ? options.map((o) => o.value) : []);
                   if (options && options.length > 0) {
                     const names = options.map((o) => o.label.split(" (")[0]).join(", ");
-                    setDescription(`<p>Dear ${names},</p><br/>`);
+                    setRecipientGreeting(`Dear ${names},`);
                   } else {
-                    setDescription("");
+                    setRecipientGreeting("");
                   }
                 }}
                 className="text-sm"
@@ -524,27 +531,30 @@ const AddSubmittal = ({ project, initialData, onSuccess, submittalData = [] }) =
           ))}
         </div>
 
-        <div className="space-y-1">
-          <label className="text-sm font-medium text-gray-700">
-            Description
-          </label>
-          <RichTextEditor
-            value={description || ''}
-            onChange={setDescription}
-            placeholder="Enter submittal description..."
-          />
-        </div>
+        <SubmittalDescriptionBuilder
+          value={description}
+          onChange={setDescription}
+          greetingText={recipientGreeting}
+          suggestedNextTr={(() => {
+            const subj = watch("subject") || "";
+            const match = subj.match(/(TR|DR)#(\d+)/i);
+            if (!match) return isCDMode ? "DR#002" : "TR#002";
+            const nextNum = parseInt(match[2], 10) + 1;
+            return `${match[1].toUpperCase()}#${String(nextNum).padStart(3, "0")}`;
+          })()}
+          resetTrigger={resetTrigger}
+        />
 
-        <div className="space-y-1">
-          <label className="text-sm font-medium text-gray-700">
-            Submittals Notes
-          </label>
-          <RichTextEditor
-            value={notes || ''}
-            onChange={setNotes}
-            placeholder="Enter submittal notes..."
-          />
-        </div>
+        <SubmittalNotesBuilder
+          value={notes}
+          onChange={setNotes}
+          currentTr={(() => {
+            const subj = watch("subject") || "";
+            const match = subj.match(/((?:TR|DR)#\d+)/i);
+            return match ? match[1].toUpperCase() : "";
+          })()}
+          resetTrigger={resetTrigger}
+        />
 
         <MultipleFileUpload onFilesChange={setFiles} initialFiles={files} />
 
