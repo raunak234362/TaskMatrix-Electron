@@ -152,11 +152,6 @@ const ResponseDetailsModal = ({
   const [fabricatorPocs, setFabricatorPocs] = useState([]);
   const [selectedPocId, setSelectedPocId] = useState("");
   const [isLoadingPocs, setIsLoadingPocs] = useState(false);
-  const [proposalExpiresAt, setProposalExpiresAt] = useState(() => {
-    const date = new Date();
-    date.setDate(date.getDate() + 7);
-    return date.toISOString().slice(0, 16);
-  });
   const [isCreatingProposalLink, setIsCreatingProposalLink] = useState(false);
   
   const [expandedThreads, setExpandedThreads] = useState({});
@@ -330,12 +325,12 @@ const ResponseDetailsModal = ({
       const result = await Service.createProposalLink(localResponse.rfqId, {
         rfqResponseId: proposalShare.responseId,
         proposalFileId: proposalShare.file.id,
-        expiresAt: new Date(proposalExpiresAt).toISOString(),
+        awardPolicy: "ALL_RECIPIENTS",
+        sendEmail: false,
         recipients: [{
           name: recipientName,
           email: recipientEmail,
-          designation: selectedPoc.designation || selectedPoc.user?.designation || "",
-          userId: recipientUserId
+          designation: selectedPoc.designation || selectedPoc.user?.designation || ""
         }]
       });
       const shareUrl = getProposalShareUrl(result);
@@ -810,17 +805,6 @@ const ResponseDetailsModal = ({
                       ) : null;
                     })}
                   </select>
-                </label>
-                <label className="block text-xs font-bold uppercase">
-                  Link expires
-                  <input
-                    required
-                    type="datetime-local"
-                    min={new Date().toISOString().slice(0, 16)}
-                    value={proposalExpiresAt}
-                    onChange={(event) => setProposalExpiresAt(event.target.value)}
-                    className="mt-1 w-full border border-gray-300 p-2 text-sm font-normal normal-case"
-                  />
                 </label>
                 <div className="flex justify-end">
                   <button

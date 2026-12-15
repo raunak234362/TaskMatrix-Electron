@@ -7,8 +7,7 @@ import Service from "../../api/Service";
 import {
   CheckCircle2,
   Eye,
-  FilePlus2,
-  Loader2,
+  Paperclip,
   Pencil,
 } from "lucide-react";
 
@@ -26,13 +25,14 @@ import {
 import {
   buildBillingCycleHtml,
   buildExtraWorkRateHtml,
+  buildProposalPdfFilename,
   buildStandaloneProposalDocument,
   escapeHtmlText,
   estimateScopeBlockPx,
-  extractScopeBlocks,
+  extractScopeGroups,
+  flattenScopeGroups,
   formatAcceptanceAccountLabel,
   formatCompactPct,
-  generateProposalPdfFile,
   renderScopeBlocksHtml,
   resolveFabricatorAccountName,
   resolveFabricatorBillingTerms,
@@ -58,6 +58,8 @@ const ResponseModal = ({
   const [files, setFiles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [canAttachSavedPdf, setCanAttachSavedPdf] = useState(false);
+  const [lastSavedProposalFile, setLastSavedProposalFile] = useState(null);
+  const [isSavingPdf, setIsSavingPdf] = useState(false);
   const savedProposalPdfInputRef = useRef(null);
   const [rfqDetails, setRfqDetails] = useState(null);
   const [fabData, setFabData] = useState(null);
@@ -148,7 +150,6 @@ const ResponseModal = ({
   const [hasCustomProposalEdits, setHasCustomProposalEdits] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const lastAutoCoverRef = useRef("");
   const [pricingItems, setPricingItems] = useState([
     { label: "Main Steel Detailing", price: "", weeks: "", selected: false },
@@ -466,78 +467,92 @@ const ResponseModal = ({
     const trimmedSubject = String(rawSubject || "").trim();
     const normalizedProject = String(projectName || "").trim().toLowerCase();
     const normalizedSubject = trimmedSubject.toLowerCase();
-    const subjectIsOnlyProject =
-      normalizedProject && normalizedSubject === normalizedProject;
-    const subjectIncludesProject =
-      normalizedProject && normalizedSubject.includes(normalizedProject);
+    const reLineText = !trimmedSubject
+      ? projectName
+      : normalizedProject && normalizedSubject.includes(normalizedProject)
+        ? trimmedSubject
+        : `${trimmedSubject}${/[:\-–—]$/.test(trimmedSubject) ? " " : " - "}${projectName}`;
 
-    // Page 1 Header (Formal Letterhead)
+    // Page 1 Header (Clean 3-column Letterhead matching reference layout)
     const page1HeaderHtml = `
-      <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 18px; margin-bottom: 14px; width: 100%; box-sizing: border-box;">
-        <div style="display: flex; flex-direction: column; gap: 4px; font-size: 11px; line-height: 1.45; color: #6b7280; padding-top: 4px;">
-         ${
-           subjectIncludesProject && !subjectIsOnlyProject
-             ? `<div style="font-weight: 600; color: #111827; font-size: 16px;">${escapeHtmlText(trimmedSubject)}</div>`
-             : `<div>${trimmedSubject && !subjectIsOnlyProject ? escapeHtmlText(trimmedSubject) : "PROPOSAL FOR DESIGN AND DETAILING:"}</div>
-         <div style="font-weight: 600; color: #111827; font-size: 16px;">${escapeHtmlText(projectName)}</div>`
-         }
+      <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; margin-bottom: 14px; width: 100%; box-sizing: border-box;">
+        <div style="display: flex; gap: 36px; font-size: 13px; line-height: 1.45; color: #4b5563; padding-top: 4px; text-transform: none;">
+          <div>
+            <div>19904 64th Ave</div>
+            <div>Corcoran, MN 55340</div>
+          </div>
+          <div>
+            <div>612-605-5833</div>
+            <div style="color: #6bbd45; font-weight: 500;">www.whiteboardtec.com</div>
+          </div>
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
-          <img src="${resolvedLogos.main}" alt="Whiteboard Technologies" style="height: 84px; width: auto; object-fit: contain;" />
+          <img src="${resolvedLogos.main}" alt="Whiteboard Technologies" style="height: 88px; width: auto; object-fit: contain;" />
         </div>
       </div>
     `;
 
-    // Repeat the proposal title and logo header on continuation pages.
-    const runningHeaderHtml = page1HeaderHtml;
+    // Compact running header on Pages 2+ matching reference layout
+    const runningHeaderHtml = `
+      <div style="font-size: 13px; line-height: 1.35; color: #374151; margin-bottom: 14px; text-transform: none;">
+        <div style="font-weight: 500;">${escapeHtmlText(projectName)}</div>
+        <div>${shortDate}</div>
+      </div>
+    `;
 
     const takeScopeChunk = (list, startIndex, maxPx) => {
-      if (startIndex >= list.length) return { chunk: [], nextIndex: startIndex };
+      if (startIndex >= list.length) {
+        return { chunk: [], nextIndex: startIndex, usedPx: 0 };
+      }
       const chunk = [];
       let usedPx = 0;
       let idx = startIndex;
       while (idx < list.length) {
-        const itemPx = estimateScopeBlockPx(list[idx]);
+        const startsCategory =
+          Boolean(list[idx].category) &&
+          (idx === startIndex ||
+            list[idx].groupIndex !== list[idx - 1]?.groupIndex);
+        const itemPx =
+          estimateScopeBlockPx(list[idx]) + (startsCategory ? 22 : 0);
         if (chunk.length > 0 && usedPx + itemPx > maxPx) break;
         chunk.push(list[idx]);
         usedPx += itemPx;
         idx += 1;
         if (usedPx >= maxPx) break;
       }
-      return { chunk, nextIndex: idx };
+      return { chunk, nextIndex: idx, usedPx };
     };
 
-    const inclusionItems = extractScopeBlocks(est.inclusions);
-    const exclusionItems = extractScopeBlocks(est.exclusions);
+    const effectiveScopeGroups = {
+      inclusions: extractScopeGroups(est.inclusions),
+      exclusions: extractScopeGroups(est.exclusions),
+    };
+    const inclusionItems = flattenScopeGroups(effectiveScopeGroups.inclusions);
+    const exclusionItems = flattenScopeGroups(effectiveScopeGroups.exclusions);
 
     const selectedItems = items.filter((item) => item.selected);
-    const tableRows = selectedItems
+    const pricingItemLines = selectedItems
       .map(
         (item) => `
-      <tr>
-        <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; font-weight: 600; color: #111827; font-size: 12px; line-height: 1.45; text-transform: none;">${item.label}</td>
-        <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; font-weight: 600; color: #111827; font-size: 12px; line-height: 1.45; text-transform: none;">${currencySymbol} ${item.price || "—"} ${currency}</td>
-        <td style="border: 1px solid #d1d5db; padding: 5px 8px; text-align: center; color: #374151; font-size: 12px; line-height: 1.45; text-transform: none;">${item.weeks ? `${item.weeks} weeks` : "—"}</td>
-      </tr>
-    `,
+          <p style="margin: 0 0 8px 0; font-size: 13px; line-height: 1.45; color: #374151; text-transform: none;">
+            The price for <strong style="color: #111827;">${escapeHtmlText(item.label)}</strong> is ${currencySymbol} ${escapeHtmlText(item.price || "—")} ${escapeHtmlText(currency)}, and the duration is ${item.weeks ? `${escapeHtmlText(item.weeks)} weeks` : "not specified"}.
+          </p>
+        `,
       )
       .join("");
 
     const sectionHeadingStyle =
       "font-size: 13px; font-weight: 700; text-transform: uppercase; color: #111827; margin: 12px 0 5px 0; letter-spacing: 0.25px;";
 
-    const termItemStyle =
-      "font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; margin-bottom: 5px; text-transform: none;";
-
     const renderPage = ({ pageNumber, totalPages, headerHtml, bodyHtml, breakBefore = false }) => `
       <div
         class="proposal-page"
-        style="width: 210mm; min-height: 297mm; height: auto; background: #ffffff; padding: 16mm 20mm 24mm 20mm; box-shadow: 0 2px 12px rgba(0,0,0,0.12); font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #1f2937; box-sizing: border-box; overflow: visible; position: relative; text-transform: none; letter-spacing: normal; ${breakBefore ? "page-break-before: always; break-before: page;" : ""}"
+        style="width: 210mm; min-height: 297mm; height: auto; background: #ffffff; padding: 16mm 20mm 24mm 20mm; box-shadow: 0 2px 12px rgba(0,0,0,0.12); font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #1f2937; box-sizing: border-box; overflow: visible; position: relative; text-transform: none; letter-spacing: normal; ${breakBefore ? "page-break-before: always; break-before: page;" : ""}"
       >
         ${headerHtml}
         <div style="text-transform: none;">${bodyHtml}</div>
         <div style="position: absolute; bottom: 8mm; left: 20mm; right: 20mm; display: flex; align-items: flex-end; justify-content: center; text-transform: none;">
-          <div style="font-size: 11px; color: #374151; line-height: 1.2; text-align: center; text-transform: none;">
+          <div style="font-size: 13px; color: #374151; line-height: 1.2; text-align: center; text-transform: none;">
             Page ${pageNumber} of ${totalPages}
           </div>
           <div style="position: absolute; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px;">
@@ -550,65 +565,58 @@ const ResponseModal = ({
 
     const compensationScheduleHtml = `
       <!-- COMPENSATION & SCHEDULE -->
-      <div class="proposal-upper" style="${sectionHeadingStyle}">COMPENSATION &amp; SCHEDULE</div>
-      <table style="width: 100%; border-collapse: collapse; margin: 18px 0 8px 0; border: 1px solid #d1d5db;">
-        <thead>
-          <tr style="background: #f9fafb; color: #111827; font-size: 11px; text-transform: uppercase;">
-            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding:5px; text-align: center; width: 48%; text-transform: uppercase;">Scope Items</th>
-            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding:5px; text-align: center; width: 26%; text-transform: uppercase;">Price (${currency})</th>
-            <th class="proposal-upper" style="border: 1px solid #d1d5db; padding:5px; text-align: center; width: 26%; text-transform: uppercase;">Approx. Duration</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${
-            tableRows ||
-            `<tr><td colspan="3" style="border: 1px solid #d1d5db; padding: 6px 8px; text-align: center; font-size: 12px; color: #6b7280; text-transform: none;">No pricing items selected</td></tr>`
-          }
-        </tbody>
-      </table>
-
+      <div class="proposal-upper" style="${sectionHeadingStyle}">COMPENSATION</div>
+      <div style="margin: 8px 0 12px 0;">
+        ${
+          pricingItemLines ||
+          `<div style="font-size: 13px; line-height: 1.45; color: #6b7280; text-transform: none;">No pricing items selected</div>`
+        }
+      </div>
     `;
 
     const standardDeliverablesHtml = `
       <!-- OUR STANDARD DELIVERABLES -->
       <div class="proposal-upper" style="${sectionHeadingStyle} margin-top: 8px;">OUR STANDARD DELIVERABLES</div>
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
-        <ul style="list-style-type: disc; margin: 2px 0 0 0; padding-left: 18px; font-size: 12px; line-height: 1.45; color: #374151; text-transform: none;">
+        <ul style="list-style-type: disc; margin: 2px 0 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; color: #374151; text-transform: none;">
           <li style="margin-bottom: 2px; text-transform: none;">Erection drawings</li>
           <li style="margin-bottom: 2px; text-transform: none;">Shop drawings.</li>
           <li style="margin-bottom: 2px; text-transform: none;">Embed plan</li>
           <li style="margin-bottom: 2px; text-transform: none;">ABMs for columns, beam</li>
         </ul>
-        <ul style="list-style-type: disc; margin: 2px 0 0 0; padding-left: 18px; font-size: 12px; line-height: 1.45; color: #374151; text-transform: none;">
+        <ul style="list-style-type: disc; margin: 2px 0 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; color: #374151; text-transform: none;">
           <li style="margin-bottom: 2px; text-transform: none;">DSTV, KSS files</li>
           <li style="margin-bottom: 2px; text-transform: none;">Bolt lists</li>
           <li style="margin-bottom: 2px; text-transform: none;">ISO View of the job model</li>
         </ul>
       </div>
+      <p style="margin: 10px 0 0 0; font-size: 13px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
+        If you have any questions regarding this proposal, please contact Rajeshwari at your convenience by email at <a href="mailto:raj@whiteboardtec.com" style="color: #6bbd45; text-decoration: underline; text-transform: none;">raj@whiteboardtec.com</a> or by phone at <strong>612-605-5833</strong>. We look forward to working with you on this project.
+      </p>
     `;
 
     const page1IntroHtml = `
       <!-- Date & Client Address Block -->
-      <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-bottom: 10px; text-transform: none;">
-        <div style="margin-bottom: 6px;">${formattedFullDate}</div>
+      <div style="font-size: 13px; line-height: 1.42; color: #1f2937; margin-bottom: 10px; text-transform: none;">
+        <div style="margin-bottom: 10px;">${formattedFullDate}</div>
         <div>
-          <div>${clientContact}</div>
-          <div style="font-weight: 700; color: #111827;">${fabricatorName}</div>
-          ${branchStreet ? `<div>${branchStreet}</div>` : ""}
-          ${branchCityStateZip ? `<div>${branchCityStateZip}</div>` : ""}
+          <div>${escapeHtmlText(clientContact)}</div>
+          <div style="font-weight: 600; color: #111827;">${escapeHtmlText(fabricatorName)}</div>
+          ${branchStreet ? `<div>${escapeHtmlText(branchStreet)}</div>` : ""}
+          ${branchCityStateZip ? `<div>${escapeHtmlText(branchCityStateZip)}</div>` : ""}
         </div>
       </div>
 
-      <!-- Subject & Proposal ID Line -->
-      <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; text-transform: none;">
-        <div style="font-size: 12.5px; color: #111827;"><strong>Project Name: ${projectName}</strong></div>
-        <div style="font-size: 11px; color: #4b5563;">Proposal ID: ${proposalId}</div>
+      <!-- Re: Subject & Proposal ID Line -->
+      <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; text-transform: none;">
+        <div style="font-size: 13px; color: #111827;"><strong>Re: ${escapeHtmlText(reLineText)}</strong></div>
+        <div style="font-size: 13px; color: #4b5563;">Proposal ID: ${escapeHtmlText(proposalId)}</div>
       </div>
 
       <!-- Salutation & Intro Paragraph -->
-      <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-bottom: 8px; text-transform: none;">
-        <div style="margin-bottom: 4px;">Dear ${clientContact},</div>
-        <p style="margin: 0; font-size: 12px; line-height: 1.45; text-align: justify;">
+      <div style="font-size: 13px; line-height: 1.45; color: #1f2937; margin-bottom: 10px; text-transform: none;">
+        <div style="margin-bottom: 2px;">Dear ${escapeHtmlText(clientContact)},</div>
+        <p style="margin: 0; font-size: 13px; line-height: 1.45; text-align: justify;">
           We are pleased to propose the following Agreement to provide structural steel detailing services on the above-referenced project. This agreement can be accepted within 30 days of the date hereof.
         </p>
       </div>
@@ -617,18 +625,28 @@ const ResponseModal = ({
     `;
 
     // Dynamically lay out Page 1 (Compensation & Schedule above Scope of Work, followed by Our Standard Deliverables below Scope of Work)
-    const totalIncPx = inclusionItems.reduce((sum, item) => sum + estimateScopeBlockPx(item), 0);
-    const totalExcPx = exclusionItems.reduce((sum, item) => sum + estimateScopeBlockPx(item), 0);
+    const estimateScopeListPx = (list) =>
+      list.reduce(
+        (sum, item, index) =>
+          sum +
+          estimateScopeBlockPx(item) +
+          (item.category &&
+          (index === 0 || item.groupIndex !== list[index - 1]?.groupIndex)
+            ? 22
+            : 0),
+        0,
+      );
+    const totalIncPx = estimateScopeListPx(inclusionItems);
+    const totalExcPx = estimateScopeListPx(exclusionItems);
     const compRowCount = Math.max(1, selectedItems.length);
-    const deliverablesBlockPx = 115;
+    const deliverablesBlockPx = 160;
     const page1AvailScopeOnlyPx = Math.max(0, 496 - compRowCount * 30);
     const page1AvailScopeWithDeliverablesPx = Math.max(0, page1AvailScopeOnlyPx - deliverablesBlockPx);
 
     const frontPages = [];
 
     if (
-      totalIncPx <= page1AvailScopeWithDeliverablesPx &&
-      totalExcPx <= page1AvailScopeWithDeliverablesPx
+      totalIncPx + totalExcPx <= page1AvailScopeWithDeliverablesPx
     ) {
       // Standard case: Compensation & Schedule, Scope of Work, and Standard Deliverables all fit cleanly on Page 1
       frontPages.push({
@@ -638,13 +656,13 @@ const ResponseModal = ({
           ${page1IntroHtml}
           <!-- SCOPE OF WORK -->
           <div class="proposal-upper" style="${sectionHeadingStyle}">SCOPE OF WORK</div>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
-            <div style="min-width: 0;">
-              <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Inclusions:</div>
+          <div style="display: block; margin-bottom: 8px;">
+            <div style="min-width: 0; margin-bottom: 10px;">
+              <div style="font-size: 13px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 4px;">Inclusions:</div>
               ${renderScopeBlocksHtml(inclusionItems)}
             </div>
             <div style="min-width: 0;">
-              <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Exclusions:</div>
+              <div style="font-size: 13px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 4px;">Exclusions:</div>
               ${renderScopeBlocksHtml(exclusionItems)}
             </div>
           </div>
@@ -656,12 +674,30 @@ const ResponseModal = ({
       let incIdx = 0;
       let excIdx = 0;
       let startedScopeOnPage1 = page1AvailScopeOnlyPx >= 84;
+      let hasRenderedInclusions = false;
+      let hasRenderedExclusions = false;
 
       if (startedScopeOnPage1) {
         const firstInc = takeScopeChunk(inclusionItems, 0, page1AvailScopeOnlyPx);
-        const firstExc = takeScopeChunk(exclusionItems, 0, page1AvailScopeOnlyPx);
+        const firstIncUsedPx = firstInc.usedPx;
+        const exclusionsAvailPx =
+          firstInc.nextIndex >= inclusionItems.length
+            ? Math.max(
+                0,
+                page1AvailScopeOnlyPx -
+                  firstIncUsedPx -
+                    (firstInc.chunk.length > 0 ? 24 : 0) -
+                    (exclusionItems.length > 0 ? 24 : 0),
+              )
+            : 0;
+        const firstExc =
+          exclusionsAvailPx > 0
+            ? takeScopeChunk(exclusionItems, 0, exclusionsAvailPx)
+            : { chunk: [], nextIndex: 0 };
         incIdx = firstInc.nextIndex;
         excIdx = firstExc.nextIndex;
+        hasRenderedInclusions = firstInc.chunk.length > 0;
+        hasRenderedExclusions = firstExc.chunk.length > 0;
 
         frontPages.push({
           headerHtml: page1HeaderHtml,
@@ -670,15 +706,23 @@ const ResponseModal = ({
             ${page1IntroHtml}
             <!-- SCOPE OF WORK -->
             <div class="proposal-upper" style="${sectionHeadingStyle}">SCOPE OF WORK</div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 6px; align-items: start;">
-              <div style="min-width: 0;">
-                <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Inclusions:</div>
-                ${renderScopeBlocksHtml(firstInc.chunk)}
-              </div>
-              <div style="min-width: 0;">
-                <div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">Exclusions:</div>
-                ${renderScopeBlocksHtml(firstExc.chunk)}
-              </div>
+            <div style="display: block; margin-bottom: 8px;">
+              ${
+                firstInc.chunk.length > 0 || exclusionItems.length === 0
+                  ? `<div style="min-width: 0; margin-bottom: 10px;">
+                      <div style="font-size: 13px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 4px;">Inclusions:</div>
+                      ${renderScopeBlocksHtml(firstInc.chunk)}
+                    </div>`
+                  : ""
+              }
+              ${
+                firstExc.chunk.length > 0
+                  ? `<div style="min-width: 0;">
+                      <div style="font-size: 13px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 4px;">Exclusions:</div>
+                      ${renderScopeBlocksHtml(firstExc.chunk)}
+                    </div>`
+                  : ""
+              }
             </div>
           `,
         });
@@ -695,39 +739,68 @@ const ResponseModal = ({
 
       while (incIdx < inclusionItems.length || excIdx < exclusionItems.length) {
         const nextInc = takeScopeChunk(inclusionItems, incIdx, contPageMaxScopePx);
-        const nextExc = takeScopeChunk(exclusionItems, excIdx, contPageMaxScopePx);
-        const usedPx = Math.max(
-          nextInc.chunk.reduce((s, item) => s + estimateScopeBlockPx(item), 0),
-          nextExc.chunk.reduce((s, item) => s + estimateScopeBlockPx(item), 0),
-        );
-
+        const inclusionUsedPx = nextInc.usedPx;
         incIdx = nextInc.nextIndex;
+
+        const exclusionsAvailPx =
+          incIdx >= inclusionItems.length
+            ? Math.max(
+                0,
+                contPageMaxScopePx -
+                  inclusionUsedPx -
+                  (nextInc.chunk.length > 0 ? 24 : 0) -
+                  (excIdx < exclusionItems.length ? 24 : 0),
+              )
+            : 0;
+        const nextExc =
+          exclusionsAvailPx > 0
+            ? takeScopeChunk(exclusionItems, excIdx, exclusionsAvailPx)
+            : { chunk: [], nextIndex: excIdx };
+        const exclusionUsedPx = nextExc.usedPx;
         excIdx = nextExc.nextIndex;
 
-        const incHeading = startedScopeOnPage1 ? "Inclusions (cont.):" : "Inclusions:";
-        const excHeading = startedScopeOnPage1 ? "Exclusions (cont.):" : "Exclusions:";
         const sectionTitle = startedScopeOnPage1 ? "" : "SCOPE OF WORK";
         startedScopeOnPage1 = true;
-
         const isLastScopePage =
           incIdx >= inclusionItems.length && excIdx >= exclusionItems.length;
+        const sectionHeadingsPx =
+          (nextInc.chunk.length > 0 ? 24 : 0) +
+          (nextExc.chunk.length > 0 ? 24 : 0);
+        const usedPx = inclusionUsedPx + exclusionUsedPx + sectionHeadingsPx;
         const canFitDeliverables =
           isLastScopePage && usedPx <= contPageMaxScopePx - deliverablesBlockPx - 20;
         if (canFitDeliverables) placedDeliverables = true;
+
+        const incHeading = hasRenderedInclusions
+          ? "Inclusions (cont.):"
+          : "Inclusions:";
+        const excHeading = hasRenderedExclusions
+          ? "Exclusions (cont.):"
+          : "Exclusions:";
+        if (nextInc.chunk.length > 0) hasRenderedInclusions = true;
+        if (nextExc.chunk.length > 0) hasRenderedExclusions = true;
 
         frontPages.push({
           headerHtml: runningHeaderHtml,
           breakBefore: true,
           bodyHtml: `
             ${sectionTitle ? `<div class="proposal-upper" style="${sectionHeadingStyle} margin-top: 0;">${sectionTitle}</div>` : ""}
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; align-items: start;">
-              <div style="min-width: 0;">
-                ${nextInc.chunk.length > 0 ? `<div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">${incHeading}</div>${renderScopeBlocksHtml(nextInc.chunk)}` : ""}
-              </div>
-              <div style="min-width: 0;">
-                ${nextExc.chunk.length > 0 ? `<div style="font-size: 12px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 3px;">${excHeading}</div>${renderScopeBlocksHtml(nextExc.chunk)}` : ""}
-              </div>
-            </div>
+            ${
+              nextInc.chunk.length > 0
+                ? `<div style="display: block; margin-bottom: 10px;">
+                    <div style="font-size: 13px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 4px;">${incHeading}</div>
+                    ${renderScopeBlocksHtml(nextInc.chunk)}
+                  </div>`
+                : ""
+            }
+            ${
+              nextExc.chunk.length > 0
+                ? `<div style="display: block; margin-bottom: 10px;">
+                    <div style="font-size: 13px; line-height: 1.2; font-weight: 700; color: #111827; margin-bottom: 4px;">${excHeading}</div>
+                    ${renderScopeBlocksHtml(nextExc.chunk)}
+                  </div>`
+                : ""
+            }
             ${canFitDeliverables ? standardDeliverablesHtml : ""}
           `,
         });
@@ -742,101 +815,28 @@ const ResponseModal = ({
       }
     }
 
-    const termsPageBody = `
-      <!-- OUR PROPOSAL TERMS AND CONDITIONS -->
-      <div class="proposal-upper" style="font-size: 14px; color: #6bbd45; font-weight: 700; text-transform: uppercase; margin: 0 0 8px 0;">
-        OUR PROPOSAL TERMS AND CONDITIONS
-      </div>
-      <ul style="margin: 0 0 10px 0; padding-left: 18px; list-style-type: disc; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
-        <li style="${termItemStyle}">
-          <strong>ORIGINAL SUBCONTRACT BID DOCUMENTS:</strong> The full and complete extent of the original subcontract bid documents is given at the time of bidding.
-        </li>
-        <li style="${termItemStyle}">
-          <strong>ORIGINAL SUBCONTRACT SCOPE:</strong> The full and complete extent of the original subcontract work scope is given above in this proposal.
-        </li>
-        <li style="${termItemStyle}">
-          <strong>BILLING CYCLE:</strong> ${buildBillingCycleHtml({
-            mode: billingMode,
-            approvalPctText: resolvedApprovalPctText,
-            fabricatPctText: resolvedFabricatPctText,
-          })}
-        </li>
-        <li style="${termItemStyle}">
-          <strong>EXTRA WORK RATE:</strong> ${buildExtraWorkRateHtml({
-            currencySymbol,
-            coRateShortText: resolvedCoRateText,
-          })}
-        </li>
-        <li style="${termItemStyle}">
-          <strong>PURCHASE ORDERS &amp; PAYMENTS:</strong> All Purchase Orders and Payments should be made to Whiteboard Technologies LLC, 1209 Orange Street, Wilmington, DE 19801.
-        </li>
-        <li style="${termItemStyle}">
-          <strong>CANCELLATION OR DELAY:</strong> If the project is canceled or delayed, the steel detailing firm will be paid for all material and labor expenditures plus a reasonable profit on all work that has been authorized by the Buyer and is complete as of the stoppage.
-        </li>
-        <li style="${termItemStyle}">
-          <strong>TERMS OF PAYMENT:</strong> Payment to the Steel Detailing firm is the express obligation of the Buyer and is not dependent upon "the condition precedent" of the Buyer receiving funds from other sources. The detailer is to be paid per the following:
-          <ul style="margin: 4px 0 0 0; padding-left: 18px; list-style-type: circle; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
-            <li style="margin-bottom: 2px; text-align: justify; text-transform: none;">
-              Invoices will be submitted when the drawings are submitted for approval. Payment is to be made, within 30 days after the Buyer's receipt of such invoice. Final payment shall be due within 30 days after substantial completion of the work by the detailing firm, less the value of any uncompleted work. An amount past due by these terms and conditions will be subject to a 14% per month service charge.
-            </li>
-          </ul>
-        </li>
-        <li style="${termItemStyle}">
-          <strong>EXTRA WORK:</strong> Extra Work is to be considered which is defined in the NISD Industry Standard, Chapter 3. Charges for Extra Work shall be paid in the same manner and time frame as the original agreement.
-        </li>
-        <li style="${termItemStyle}">
-          <strong>BACKCHARGES:</strong> In the event of detailing errors and omissions, confirmed by the detailing firm, the detailing firm agrees to pay charges limited to 6% of the steel detailing price on this job. The buyer agrees to hold the detailing firm and its officers harmless of any litigation, the cost of direct labor, taxes, insurance and material costs and transportation needed to correct the deficiency. The detailing firm liability for damage to the buyer for any cause whatsoever and regardless of the form of action shall not exceed 6% of the amount paid by the buyer.
-        </li>
-      </ul>
+    const provisionItemStyle =
+      "font-size: 13px; line-height: 1.38; color: #1f2937; text-align: justify; margin-bottom: 6px; text-transform: none;";
 
-      <!-- SCHEDULE & DELIVERY -->
-      <div style="font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; margin-bottom: 6px; text-transform: none;">
-        <strong class="proposal-upper" style="color: #111827;">SCHEDULE &amp; DELIVERY:</strong> Upon receipt of signed Purchase Order Whiteboard Technologies will perform detailing activities and deliver drawings as per the schedule above. The delivery schedule can be adjusted to suit customer needs.
-      </div>
-      <ul style="margin: 0 0 8px 0; padding-left: 18px; list-style-type: square; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
-        <li style="${termItemStyle}">
-          The delivery schedule is contingent on
-          <ul style="margin: 4px 0 4px 0; padding-left: 18px; list-style-type: disc; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
-            <li style="margin-bottom: 3px; text-align: justify; text-transform: none;">
-              Complete and correct design documents, drawings and specifications
-            </li>
-            <li style="margin-bottom: 2px; text-align: justify; text-transform: none;">
-              Timely receipt of RFI answers. We require the RFI's to be addressed and answered within 48 hours to maintain the schedule. Any delay in the RFI response will affect the delivery schedule.
-            </li>
-          </ul>
-        </li>
-      </ul>
-      <ul style="margin: 0 0 8px 0; padding-left: 36px; list-style-type: circle; font-size: 12px; line-height: 1.44; color: #1f2937; text-transform: none;">
-        <li style="${termItemStyle}">
-          The delivery schedule may change if changes or revisions by customer are made during the project.
-        </li>
-      </ul>
-    `;
-
-    const acceptancePageBody = `
-      <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.44; color: #1f2937; text-align: justify; text-transform: none;">
-        We look forward to working with <strong>${fabricatorName}</strong> and supporting your efforts on this job. We are confident that we can meet the challenges ahead and stand ready to partner with you in delivering an effective detailing solution.
-      </p>
-      <p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.45; color: #1f2937; text-align: justify; text-transform: none;">
-        If you have any questions regarding this proposal, please feel free to contact Rajeshwari at your convenience by email at <a href="mailto:raj@whiteboardtec.com" style="color: #6bbd45; text-decoration: underline; text-transform: none;">raj@whiteboardtec.com</a> or by phone at <strong>612-605-5833</strong>. We'll be in touch with you to arrange a follow-up conversation on the proposal.
-      </p>
+    const contractAcceptancePageBody = `
       <div style="break-inside: avoid; page-break-inside: avoid;">
         <!-- Signature Block -->
-        <div style="font-size: 12px; line-height: 1.45; color: #1f2937; margin-bottom: 10px; padding-bottom: 10px; text-transform: none;">
-          <div style="margin-bottom: 18px;">Thank You for your consideration,</div>
-          <div style="font-weight: 700; font-size: 14px; color: #111827;">Rajeshwari Vishal Khandappanavar</div>
-          <div>President</div>
+        <div style="font-size: 13px; line-height: 1.4; color: #1f2937; margin-bottom: 14px; text-transform: none;">
+          <div style="margin-bottom: 14px;">Sincerely,</div>
+          <div style="font-weight: 700; font-size: 13px; color: #111827;">Rajeshwari Vishal Khandappanavar</div>
+          <div style="color: #4b5563;">President, Whiteboard Technologies</div>
         </div>
+
         <!-- Acceptance Section -->
-        <div style="margin-bottom: 6px; text-transform: none;">
-          <div style="font-size: 16px; color: #6bbd45; font-weight: 500; margin-bottom: 8px;">Acceptance</div>
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; font-size: 12px; color: #1f2937;">
-            <div style="width: 58%;">
+        <div style="margin-bottom: 14px; text-transform: none;">
+          <div style="font-size: 13px; color: #6bbd45; font-weight: 500; margin-bottom: 10px;">Acceptance</div>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; font-size: 13px; color: #1f2937;">
+            <div style="width: 56%;">
               <div style="display: flex; align-items: flex-end; gap: 6px;">
                 <span>Signature:</span>
                 <span style="flex: 1; border-bottom: 1px solid #374151; height: 14px; display: inline-block;"></span>
               </div>
-              <div style="text-align: center; padding-left: 56px; margin-top: 3px; font-size: 11px;">${clientContact} — ${fabricatorName}</div>
+              <div style="text-align: center; padding-left: 56px; margin-top: 3px; font-size: 13px;">${escapeHtmlText(clientContact)} — ${escapeHtmlText(fabricatorName)}</div>
             </div>
             <div style="width: 36%;">
               <div style="display: flex; align-items: flex-end; gap: 6px;">
@@ -845,17 +845,60 @@ const ResponseModal = ({
               </div>
             </div>
           </div>
-          <div style="font-size: 11px; line-height: 1.4; font-style: italic; color: #374151; margin-top: 6px;">
-            By signing above, the Client and ${acceptanceAccountHtml} acknowledge that they have read, understood, and agree to the Proposal Terms and Conditions set forth above as part of the Agreement.
+          <div style="font-size: 13px; line-height: 1.35; font-style: italic; color: #374151; margin-top: 6px;">
+            By signing above, the Client and ${acceptanceAccountHtml} acknowledge that they have read, understood, and agree to the Contract Provisions set forth below as part of the Agreement.
           </div>
         </div>
       </div>
+
+      <!-- CONTRACT PROVISIONS (Existing Proposal Terms and Conditions) -->
+      <div class="proposal-upper" style="font-size: 13px; color: #6bbd45; font-weight: 700; text-transform: uppercase; margin: 0 0 8px 0; letter-spacing: 0.3px;">
+        CONTRACT PROVISIONS
+      </div>
+      <ol style="margin: 0; padding-left: 16px; list-style-type: decimal; font-size: 13px; line-height: 1.38; color: #1f2937; text-transform: none;">
+        <li style="${provisionItemStyle}">
+          <strong>Original Subcontract Bid Documents:</strong> The full and complete extent of the original subcontract bid documents is given at the time of bidding.
+        </li>
+        <li style="${provisionItemStyle}">
+          <strong>Original Subcontract Scope:</strong> The full and complete extent of the original subcontract work scope is given above in this proposal.
+        </li>
+        <li style="${provisionItemStyle}">
+          <strong>Billing Cycle:</strong> ${buildBillingCycleHtml({
+            mode: billingMode,
+            approvalPctText: resolvedApprovalPctText,
+            fabricatPctText: resolvedFabricatPctText,
+          })}
+        </li>
+        <li style="${provisionItemStyle}">
+          <strong>Extra Work Rate:</strong> ${buildExtraWorkRateHtml({
+            currencySymbol,
+            coRateShortText: resolvedCoRateText,
+          })}
+        </li>
+        <li style="${provisionItemStyle}">
+          <strong>Purchase Orders &amp; Payments:</strong> All Purchase Orders and Payments should be made to Whiteboard Technologies LLC, 1209 Orange Street, Wilmington, DE 19801.
+        </li>
+        <li style="${provisionItemStyle}">
+          <strong>Cancellation or Delay:</strong> If the project is canceled or delayed, the steel detailing firm will be paid for all material and labor expenditures plus a reasonable profit on all work that has been authorized by the Buyer and is complete as of the stoppage.
+        </li>
+        <li style="${provisionItemStyle}">
+          <strong>Terms of Payment:</strong> Payment to the Steel Detailing firm is the express obligation of the Buyer and is not dependent upon &ldquo;the condition precedent&rdquo; of the Buyer receiving funds from other sources. Invoices will be submitted when the drawings are submitted for approval. Payment is to be made within 30 days after the Buyer&apos;s receipt of such invoice. Final payment shall be due within 30 days after substantial completion of the work by the detailing firm, less the value of any uncompleted work. An amount past due by these terms and conditions will be subject to a 14% per month service charge.
+        </li>
+        <li style="${provisionItemStyle}">
+          <strong>Extra Work:</strong> Extra Work is to be considered which is defined in the NISD Industry Standard, Chapter 3. Charges for Extra Work shall be paid in the same manner and time frame as the original agreement.
+        </li>
+        <li style="${provisionItemStyle}">
+          <strong>Backcharges:</strong> In the event of detailing errors and omissions, confirmed by the detailing firm, the detailing firm agrees to pay charges limited to 6% of the steel detailing price on this job. The buyer agrees to hold the detailing firm and its officers harmless of any litigation, the cost of direct labor, taxes, insurance and material costs and transportation needed to correct the deficiency. The detailing firm liability for damage to the buyer for any cause whatsoever and regardless of the form of action shall not exceed 6% of the amount paid by the buyer.
+        </li>
+        <li style="${provisionItemStyle}">
+          <strong>Schedule &amp; Delivery:</strong> Upon receipt of signed Purchase Order Whiteboard Technologies will perform detailing activities and deliver drawings as per the schedule above. The delivery schedule can be adjusted to suit customer needs. The delivery schedule is contingent on complete and correct design documents, drawings and specifications, and timely receipt of RFI answers (we require the RFI&apos;s to be addressed and answered within 48 hours to maintain the schedule; any delay in the RFI response will affect the delivery schedule). The delivery schedule may change if changes or revisions by customer are made during the project.
+        </li>
+      </ol>
     `;
 
     const allPages = [
       ...frontPages,
-      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: termsPageBody },
-      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: acceptancePageBody },
+      { headerHtml: runningHeaderHtml, breakBefore: true, bodyHtml: contractAcceptancePageBody },
     ];
 
     const totalPages = allPages.length;
@@ -863,7 +906,7 @@ const ResponseModal = ({
     return `
       <div
         class="proposal-doc-wrapper"
-        style="background: #e5e7eb; padding: 16px 0; display: flex; flex-direction: column; align-items: center; gap: 24px; overflow-x: auto; box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #1f2937; text-transform: none; letter-spacing: normal;"
+        style="background: #e5e7eb; padding: 16px 0; display: flex; flex-direction: column; align-items: center; gap: 24px; overflow-x: auto; box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #1f2937; text-transform: none; letter-spacing: normal;"
       >
         ${allPages
           .map((page, index) =>
@@ -939,14 +982,24 @@ const ResponseModal = ({
         ),
       );
     }
-  }, [fabData, fabAccountData, rfqDetails, resolvedLogos, selectedSubject]);
+  }, [
+    fabData,
+    fabAccountData,
+    rfqDetails,
+    resolvedLogos,
+    selectedSubject,
+  ]);
 
   const handleEstimationChange = async (estId) => {
     setSelectedEstimationId(estId);
+    setLastSavedProposalFile(null);
+    setCanAttachSavedPdf(false);
     if (!estId) {
       setSelectedEstimation(null);
       setProposalHtml("");
       setHasCustomProposalEdits(false);
+      setLastSavedProposalFile(null);
+      setCanAttachSavedPdf(false);
       setBillingCycleMode("both");
       setBillingCycleValues({
         approvalPercentage: "",
@@ -1007,6 +1060,7 @@ const ResponseModal = ({
         activeFab,
         initialBilling,
         activeAccount,
+        null,
       );
       setProposalHtml(nextProposalHtml);
       setHasCustomProposalEdits(false);
@@ -1030,6 +1084,8 @@ const ResponseModal = ({
       nextItems,
       fabData,
       nextBilling,
+      fabAccountData,
+      selectedSubject,
     );
     setProposalHtml(nextProposalHtml);
     setHasCustomProposalEdits(false);
@@ -1114,7 +1170,89 @@ const ResponseModal = ({
     printWindow.document.close();
   };
 
+  const attachProposalFileObject = (file) => {
+    if (!file) return;
+    file.isGeneratedProposal = true;
+    setFiles((prev) => [
+      file,
+      ...prev.filter((existing) => !existing?.isGeneratedProposal),
+    ]);
+    setCanAttachSavedPdf(false);
+    setIsPreviewOpen(false);
+    toast.success(`Attached ${file.name} to response files.`);
+  };
+
+  const handleSaveProposalPdf = async () => {
+    if (!proposalHtml || isSavingPdf) return;
+    if (
+      selectedEstimationId &&
+      String(billingCycleValues.coPerHourPrice ?? "").trim() === ""
+    ) {
+      toast.error("Please enter Extra Work Rate (/hour).");
+      return;
+    }
+
+    if (typeof window.api?.saveProposalPdf === "function") {
+      try {
+        setIsSavingPdf(true);
+        const standaloneDoc = buildStandaloneProposalDocument(
+          proposalHtml,
+          `Proposal - ${selectedEstimation?.projectName || rfqDetails?.projectName || "Proposal"}`,
+          window.location.href,
+        );
+        const suggestedFilename = buildProposalPdfFilename(
+          selectedEstimation?.estimationNumber || rfqDetails?.projectNumber || "EST",
+          selectedEstimation?.projectName || rfqDetails?.projectName || "Project",
+        );
+
+        const result = await window.api.saveProposalPdf({
+          html: standaloneDoc,
+          filename: suggestedFilename,
+        });
+
+        if (result?.canceled) return;
+        if (!result?.success || !result?.base64) {
+          throw new Error(result?.error || "Failed to save proposal PDF.");
+        }
+
+        const binaryStr = window.atob(result.base64);
+        const bytes = new Uint8Array(binaryStr.length);
+        for (let i = 0; i < binaryStr.length; i += 1) {
+          bytes[i] = binaryStr.charCodeAt(i);
+        }
+
+        const pdfFile = new File(
+          [bytes],
+          result.fileName || suggestedFilename,
+          { type: "application/pdf" },
+        );
+        pdfFile.isGeneratedProposal = true;
+
+        setLastSavedProposalFile(pdfFile);
+        setCanAttachSavedPdf(true);
+        if (result.filePath && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(result.filePath).catch(() => {});
+        }
+        toast.success(
+          `Saved ${pdfFile.name} & copied path to clipboard. Click Attach Saved PDF or close preview to attach.`,
+        );
+      } catch (error) {
+        console.error("Failed to save proposal PDF:", error);
+        toast.error(error?.message || "Failed to save proposal PDF.");
+      } finally {
+        setIsSavingPdf(false);
+      }
+      return;
+    }
+
+    handlePrint();
+  };
+
   const handleAttachSavedProposalPdf = () => {
+    if (lastSavedProposalFile && !attachedProposalFile) {
+      attachProposalFileObject(lastSavedProposalFile);
+      return;
+    }
     savedProposalPdfInputRef.current?.click();
   };
 
@@ -1127,41 +1265,7 @@ const ResponseModal = ({
       return;
     }
 
-    file.isGeneratedProposal = true;
-    setFiles((prev) => [file, ...prev.filter((existing) => !existing?.isGeneratedProposal)]);
-    setCanAttachSavedPdf(false);
-    toast.success(`Attached ${file.name} to response files.`);
-  };
-
-  const createCurrentProposalPdf = () =>
-    generateProposalPdfFile({
-      html: proposalHtml,
-      estimationNumber:
-        selectedEstimation?.estimationNumber || rfqDetails?.projectNumber || "EST",
-      projectName:
-        selectedEstimation?.projectName || rfqDetails?.projectName || "Project",
-    });
-
-  const handleGenerateAndAttachPdf = async () => {
-    if (!proposalHtml || isGeneratingPdf) return;
-    if (selectedEstimationId && String(billingCycleValues.coPerHourPrice ?? "").trim() === "") {
-      toast.error("Please enter Extra Work Rate (/hour).");
-      return;
-    }
-    try {
-      setIsGeneratingPdf(true);
-      const pdfFile = await createCurrentProposalPdf();
-      setFiles((prev) => [
-        pdfFile,
-        ...prev.filter((file) => !file?.isGeneratedProposal),
-      ]);
-      toast.success(`Attached ${pdfFile.name} to response files.`);
-    } catch (error) {
-      console.error("Failed to generate proposal PDF:", error);
-      toast.error(error?.message || "Failed to generate proposal PDF.");
-    } finally {
-      setIsGeneratingPdf(false);
-    }
+    attachProposalFileObject(file);
   };
 
   // Submit Handler
@@ -1173,21 +1277,7 @@ const ResponseModal = ({
     let success = false;
     try {
       setLoading(true);
-      let submissionFiles = files;
-
-      if (selectedEstimationId && proposalHtml) {
-        setIsGeneratingPdf(true);
-        try {
-          const pdfFile = await createCurrentProposalPdf();
-          submissionFiles = [
-            pdfFile,
-            ...files.filter((file) => !file?.isGeneratedProposal),
-          ];
-          setFiles(submissionFiles);
-        } finally {
-          setIsGeneratingPdf(false);
-        }
-      }
+      const submissionFiles = files;
 
       const userId = sessionStorage.getItem("userId") || ""; // assuming userId stored in session
       const userRole = sessionStorage.getItem("userRole")?.toLowerCase() || "";
@@ -1251,6 +1341,8 @@ const ResponseModal = ({
       accountLookupCacheRef.current.clear();
       setProposalHtml("");
       setHasCustomProposalEdits(false);
+      setLastSavedProposalFile(null);
+      setCanAttachSavedPdf(false);
       setBillingCycleMode("both");
       setBillingCycleValues({
         approvalPercentage: "",
@@ -1440,11 +1532,17 @@ const ResponseModal = ({
                         <CheckCircle2 className="w-3.5 h-3.5 text-[#6bbd45] shrink-0" />
                         Attached PDF: {attachedProposalFile.name}
                       </p>
+                    ) : lastSavedProposalFile ? (
+                      <p className="text-xs font-semibold text-green-800 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#6bbd45] shrink-0" />
+                        Saved PDF ready: {lastSavedProposalFile.name}. Click{" "}
+                        <strong>Attach Saved PDF</strong> to attach it.
+                      </p>
                     ) : (
                       <p className="text-xs text-gray-600">
-                        Preview or edit the proposal, then click{" "}
-                        <strong>Generate &amp; Attach as PDF</strong>. The latest preview is also
-                        attached automatically when you submit.
+                        Open <strong>View Full Proposal (PDF Preview)</strong>, click{" "}
+                        <strong>Save PDF</strong> or <strong>Print</strong> to save it,
+                        then close the preview and click <strong>Attach PDF</strong>.
                       </p>
                     )}
                   </div>
@@ -1470,18 +1568,15 @@ const ResponseModal = ({
 
                     <button
                       type="button"
-                      onClick={handleGenerateAndAttachPdf}
-                      disabled={isGeneratingPdf}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#6bbd45] text-white border border-green-700 rounded-lg hover:bg-green-700 transition-all text-xs font-bold uppercase cursor-pointer disabled:opacity-60 shadow-sm"
+                      onClick={handleAttachSavedProposalPdf}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#6bbd45] text-white border border-green-700 rounded-lg hover:bg-green-700 transition-all text-xs font-bold uppercase cursor-pointer shadow-sm"
                     >
-                      {isGeneratingPdf ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <FilePlus2 className="w-4 h-4" />
-                      )}
-                      {isGeneratingPdf
-                        ? "Generating PDF..."
-                        : "Generate & Attach as PDF"}
+                      <Paperclip className="w-4 h-4" />
+                      {attachedProposalFile
+                        ? "Replace Attached PDF"
+                        : lastSavedProposalFile
+                          ? "Attach Saved PDF"
+                          : "Attach PDF"}
                     </button>
                   </div>
                 </div>
@@ -1829,9 +1924,10 @@ const ResponseModal = ({
         proposalHtml={proposalHtml}
         proposalId={activeProposalId}
         onPrint={handlePrint}
-        onSavePdf={handlePrint}
+        onSavePdf={handleSaveProposalPdf}
         onAttachSavedPdf={handleAttachSavedProposalPdf}
         canAttachSavedPdf={canAttachSavedPdf}
+        isSavingPdf={isSavingPdf}
       />
 
       <input
@@ -1850,13 +1946,21 @@ const ResponseModal = ({
         onSave={(updatedHtml) => {
           setProposalHtml(updatedHtml);
           setHasCustomProposalEdits(true);
+          setLastSavedProposalFile(null);
           setIsEditorOpen(false);
           toast.success(
-            "Proposal changes saved. Click 'Generate & Attach as PDF' to update the attachment.",
+            "Proposal changes saved. Open preview to save PDF and attach it.",
           );
         }}
         onResetToTemplate={() => {
-          const fresh = generateProposalHtml(selectedEstimation, pricingItems);
+          const fresh = generateProposalHtml(
+            selectedEstimation,
+            pricingItems,
+            fabData,
+            null,
+            fabAccountData,
+            selectedSubject,
+          );
           setProposalHtml(fresh);
           setHasCustomProposalEdits(false);
           toast.info("Proposal reset to estimation template.");

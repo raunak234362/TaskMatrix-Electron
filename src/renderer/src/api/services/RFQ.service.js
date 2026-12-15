@@ -359,6 +359,18 @@ static async getRFQFollowupsById(followupId) {
     )
   }
 
+  // POST /public/proposals/{token}/verify-signer - Verify viewer signing authorization
+  static async verifyPublicProposalSigner(token, data = {}) {
+    return RFQService._request(
+      api.post(`public/proposals/${encodeURIComponent(token)}/verify-signer`, data, {
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      }),
+      'Error verifying public proposal signer:'
+    )
+  }
+
   // POST /public/proposals/{token}/decline - Decline proposal
   static async declinePublicProposal(token, data = {}) {
     return RFQService._request(

@@ -56,7 +56,7 @@ const PublicProposalPage = () => {
   const [outcome, setOutcome] = useState('')
   const [isDrawing, setIsDrawing] = useState(false)
   const [signForm, setSignForm] = useState({ email: '' })
-  const [declineForm, setDeclineForm] = useState({ email: '', name: '', reason: '' })
+  const [declineForm, setDeclineForm] = useState({ email: '', reason: '' })
   const [permissionForm, setPermissionForm] = useState({
     firstName: '',
     middleName: '',
@@ -91,13 +91,10 @@ const PublicProposalPage = () => {
         setProposal(metadata)
         const recipient = metadata.recipient || metadata.proposalRecipient || {}
         const email = recipient.email || metadata.recipientEmail || metadata.email || ''
-        const name = [recipient.firstName, recipient.middleName, recipient.lastName]
-          .filter(Boolean)
-          .join(' ')
         const company = recipient.company || metadata.company || ''
         const fabName = recipient.fabName || metadata.fabName || ''
         setSignForm({ email })
-        setDeclineForm({ email, name, reason: '' })
+        setDeclineForm({ email, reason: '' })
         setPermissionForm((current) => ({
           ...current,
           firstName: recipient.firstName || '',
@@ -217,7 +214,22 @@ const PublicProposalPage = () => {
     }
     setSubmitting(true)
     try {
+      const verification = await Service.verifyPublicProposalSigner(token, {
+        email: signForm.email.trim()
+      })
+      const verificationData = verification?.data || verification
+      if (!verificationData?.authorized) {
+        throw new Error('This email is not authorized to sign the proposal.')
+      }
+      const recipientId =
+        verificationData?.recipient?.id ||
+        verificationData?.recipient?._id ||
+        verificationData?.recipientId
+      if (!recipientId) {
+        throw new Error('The authorized proposal recipient could not be identified.')
+      }
       await Service.signPublicProposal(token, {
+        recipientId,
         email: signForm.email.trim(),
         signatureDataUrl: canvas.toDataURL('image/png')
       })
@@ -237,10 +249,23 @@ const PublicProposalPage = () => {
     event.preventDefault()
     setSubmitting(true)
     try {
+      const email = declineForm.email.trim()
+      const verification = await Service.verifyPublicProposalSigner(token, { email })
+      const verificationData = verification?.data || verification
+      const authorized = Boolean(verificationData?.authorized)
+      const recipientId =
+        verificationData?.recipient?.id ||
+        verificationData?.recipient?._id ||
+        verificationData?.recipientId
+      if (authorized && !recipientId) {
+        throw new Error('The authorized proposal recipient could not be identified.')
+      }
       await Service.declinePublicProposal(token, {
-        email: declineForm.email.trim(),
-        name: declineForm.name.trim(),
-        reason: declineForm.reason.trim()
+        declineType: authorized ? 'AUTHORIZED_RECIPIENT' : 'UNAUTHORIZED_VIEWER',
+        ...(authorized ? { recipientId } : {}),
+        email,
+        reasonCode: 'PRICING_COMMERCIALS',
+        reasonNote: declineForm.reason.trim()
       })
       setOutcome('Your response was submitted. The proposal has been declined.')
       setProposal((current) => ({ ...current, status: 'DECLINED' }))
@@ -635,17 +660,6 @@ const PublicProposalPage = () => {
                     value={declineForm.email}
                     onChange={(event) =>
                       setDeclineForm({ ...declineForm, email: event.target.value })
-                    }
-                    className={fieldClass}
-                  />
-                </label>
-                <label className="block text-sm font-semibold">
-                  Your name
-                  <input
-                    required
-                    value={declineForm.name}
-                    onChange={(event) =>
-                      setDeclineForm({ ...declineForm, name: event.target.value })
                     }
                     className={fieldClass}
                   />

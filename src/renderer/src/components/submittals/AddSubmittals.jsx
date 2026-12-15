@@ -85,6 +85,9 @@ const AddSubmittal = ({ project, initialData, onSuccess, submittalData = [] }) =
       stage: initialData?.stage || "",
       mileStoneIds: [],   // array of milestone IDs
       isConnectionDesign: false,
+      approvalCompletion: false,
+      fabricationCompletion: false,
+      changeOrderCompletion: false,
       notes: initialData?.notes || "",
     },
   });
@@ -502,6 +505,23 @@ const AddSubmittal = ({ project, initialData, onSuccess, submittalData = [] }) =
             placeholder="Enter Submittal Subject"
             {...register("subject", { required: true })}
           />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {[
+            ["approvalCompletion", "Approval Completion"],
+            ["fabricationCompletion", "Fabrication Completion"],
+            ["changeOrderCompletion", "Change Order Completion"],
+          ].map(([name, label]) => (
+            <label key={name} className="flex items-center gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                {...register(name)}
+                className="h-4 w-4 accent-green-600"
+              />
+              {label}
+            </label>
+          ))}
         </div>
 
         <div className="space-y-1">

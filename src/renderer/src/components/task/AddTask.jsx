@@ -216,7 +216,7 @@ const AddTask = ({
     defaultValues: {
       priority: 2,
       Stage: "IFA",
-      taskType: "WORK",
+      taskType: "PROJECT",
       assignments: [{ employeeId: "", hours: "", minutes: "" }],
     },
   });
@@ -606,13 +606,14 @@ const AddTask = ({
         const bundleId = selectedWbs?.projectBundleId || data.project_bundle_id;
         const wbsId = data.project_bundle_id;
 
-        const selectedTaskType = data.taskType || "WORK";
+        const selectedTaskType = data.taskType || "PROJECT";
+        const isProjectRework = selectedTaskType === "PROJECT_REWORK";
         const payload = {
           name: data.name,
           description: data.name,
           taskType: selectedTaskType,
-          status: selectedTaskType === "REWORK" ? "REWORK" : "ASSIGNED",
-          isRework: isRework || selectedTaskType === "REWORK",
+          status: isProjectRework ? "REWORK" : "ASSIGNED",
+          isRework: isRework || isProjectRework,
           priority: data.priority,
           due_date: data.due_date,
           duration: durationStr,
@@ -1008,8 +1009,10 @@ const AddTask = ({
                           <Select
                             name="taskType"
                             options={[
-                              { label: "Assign", value: "WORK" },
-                              { label: "Re-work", value: "REWORK" },
+                              { label: "Project", value: "PROJECT" },
+                              { label: "Project Rework", value: "PROJECT_REWORK" },
+                              { label: "Training", value: "TRAINING" },
+                              { label: "Trainer Session", value: "TRAINER_SESSION" },
                             ]}
                             value={field.value}
                             onChange={(_, val) => {

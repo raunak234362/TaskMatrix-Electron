@@ -307,6 +307,99 @@ export const extractScopeBlocks = (data) => {
     .map((html) => ({ html, listType: null }));
 };
 
+const normalizeScopeText = (value) =>
+  String(value ?? "")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<\/(?:p|div|li)>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const getScopeItemText = (item) => {
+  if (typeof item === "string" || typeof item === "number") {
+    return normalizeScopeText(item);
+  }
+  if (item && typeof item === "object") {
+    return normalizeScopeText(item.text ?? item.html ?? item.label ?? "");
+  }
+  return "";
+};
+
+const isScopeGroup = (value) =>
+  value &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  (typeof value.category === "string" || Array.isArray(value.items));
+
+/**
+ * Normalize legacy flat scope values and the grouped proposal format to category groups.
+ */
+export const extractScopeGroups = (data, defaultCategory = "") => {
+  let parsedData = data;
+  if (typeof data === "string") {
+    try {
+      parsedData = JSON.parse(data);
+    } catch {
+      parsedData = data;
+    }
+  }
+
+  const groups = Array.isArray(parsedData)
+    ? parsedData
+    : Array.isArray(parsedData?.groups)
+      ? parsedData.groups
+      : isScopeGroup(parsedData)
+        ? [parsedData]
+        : null;
+
+  if (groups?.some(isScopeGroup)) {
+    return groups
+      .filter(isScopeGroup)
+      .map((group, index) => ({
+        category: normalizeScopeText(group.category),
+        items: (Array.isArray(group.items) ? group.items : [])
+          .map(getScopeItemText)
+          .filter(Boolean),
+      }));
+  }
+
+  const flatItems = Array.isArray(parsedData)
+    ? parsedData.map(getScopeItemText).filter(Boolean)
+    : extractScopeBlocks(data)
+        .map((block) => getScopeItemText(block?.html ?? block))
+        .filter(Boolean);
+
+  return flatItems.length > 0
+    ? [{ category: defaultCategory, items: flatItems }]
+    : [];
+};
+
+export const flattenScopeGroups = (groups) =>
+  (Array.isArray(groups) ? groups : []).flatMap((group, groupIndex) => {
+    const category = normalizeScopeText(group?.category);
+    const items = Array.isArray(group?.items) ? group.items : [];
+    return items
+      .map(getScopeItemText)
+      .filter(Boolean)
+      .map((text, itemIndex) => ({
+        html: escapeHtmlText(text),
+        listType: "ul",
+        ...(category
+          ? {
+              category,
+              groupIndex,
+              firstInGroup: itemIndex === 0,
+            }
+          : {}),
+      }));
+  });
+
 export const estimateScopeBlockPx = (block) => {
   const html = typeof block === "string" ? block : block?.html || "";
   const segments = String(html)
@@ -320,14 +413,56 @@ export const estimateScopeBlockPx = (block) => {
       .replace(/&nbsp;/gi, " ")
       .replace(/\s+/g, " ")
       .trim();
-    wrappedLines += Math.max(1, Math.ceil(plain.length / 44));
+    wrappedLines += Math.max(1, Math.ceil(plain.length / 72));
   }
-  return Math.max(1, wrappedLines) * 17.5 + 3.5;
+  return Math.max(1, wrappedLines) * 18.85 + 4;
 };
 
 export const renderScopeBlocksHtml = (blocks) => {
   if (!blocks || blocks.length === 0) {
-    return '<p style="margin: 2px 0 0 0; font-size: 12px; line-height: 1.45; color: #4b5563; text-transform: none;">None specified.</p>';
+    return '<p style="margin: 2px 0 0 0; font-size: 13px; line-height: 1.45; color: #4b5563; text-transform: none;">None specified.</p>';
+  }
+
+  if (blocks.some((block) => block?.category)) {
+    const out = [];
+    let i = 0;
+    while (i < blocks.length) {
+      const first = blocks[i];
+      const groupItems = [];
+      while (
+        i < blocks.length &&
+        blocks[i]?.groupIndex === first?.groupIndex &&
+        blocks[i]?.category === first?.category
+      ) {
+        groupItems.push(blocks[i]);
+        i += 1;
+      }
+
+      const plainItems = groupItems.map((item) =>
+        String(item.html || "").replace(/<[^>]+>/g, "").trim(),
+      );
+      const useColumns =
+        plainItems.length >= 4 && plainItems.every((item) => item.length <= 60);
+      const continuation = !first.firstInGroup;
+      const listItems = groupItems
+        .map(
+          (item) =>
+            `<li style="margin: 0 0 4px 0; word-wrap: break-word; overflow-wrap: break-word; text-transform: none;">${item.html}</li>`,
+        )
+        .join("");
+
+      out.push(`
+        <section class="scope-category" style="margin: 0 0 8px 0; break-inside: avoid; page-break-inside: avoid;">
+          <div class="scope-category-heading" style="font-size: 13px; line-height: 1.35; font-weight: 700; color: #111827; margin-bottom: 3px; break-after: avoid; page-break-after: avoid;">
+            ${escapeHtmlText(first.category)}${continuation ? " (cont.)" : ""}:
+          </div>
+          <ul style="list-style-type: disc; margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.45; color: #374151; text-transform: none; ${useColumns ? "display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px;" : ""}">
+            ${listItems}
+          </ul>
+        </section>
+      `);
+    }
+    return out.join("");
   }
 
   const out = [];
@@ -340,17 +475,17 @@ export const renderScopeBlocksHtml = (blocks) => {
       const listItems = [];
       while (i < blocks.length && blocks[i]?.listType === listType) {
         listItems.push(
-          `<li style="margin-bottom: 3px; word-wrap: break-word; overflow-wrap: break-word; text-transform: none;">${blocks[i].html}</li>`,
+          `<li style="margin-bottom: 4px; word-wrap: break-word; overflow-wrap: break-word; text-transform: none;">${blocks[i].html}</li>`,
         );
         i += 1;
       }
       out.push(
-        `<${listType} style="list-style-type: ${listStyleType}; margin: 2px 0 3px 0; padding-left: 18px; font-size: 12px; line-height: 1.45; color: #374151; text-transform: none;">${listItems.join("")}</${listType}>`,
+        `<${listType} style="list-style-type: ${listStyleType}; margin: 2px 0 4px 0; padding-left: 22px; font-size: 13px; line-height: 1.45; color: #374151; text-transform: none;">${listItems.join("")}</${listType}>`,
       );
     } else {
       const html = typeof current === "string" ? current : current?.html || "";
       out.push(
-        `<div style="margin: 0 0 3px 0; font-size: 12px; line-height: 1.45; color: #374151; word-wrap: break-word; overflow-wrap: break-word; text-transform: none;">${html}</div>`,
+        `<div style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.45; color: #374151; word-wrap: break-word; overflow-wrap: break-word; text-transform: none;">${html}</div>`,
       );
       i += 1;
     }
@@ -411,6 +546,16 @@ export const buildStandaloneProposalDocument = (
         .proposal-page:last-child {
           page-break-after: auto !important;
           break-after: auto !important;
+        }
+        @media print {
+          .scope-category {
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+          .scope-category-heading {
+            break-after: avoid;
+            page-break-after: avoid;
+          }
         }
       </style>
     </head>
