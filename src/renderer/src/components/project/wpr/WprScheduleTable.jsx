@@ -24,16 +24,25 @@ const WprScheduleTable = ({
 
   const cleanHtmlContent = (htmlStr) => {
     if (!htmlStr) return "";
-    if (!/<[a-z][\s\S]*>/i.test(String(htmlStr))) return String(htmlStr).trim();
+    const raw = String(htmlStr);
+    if (!/<[a-z][\s\S]*>/i.test(raw)) return raw.trim();
 
-    let text = String(htmlStr).replace(/<br\s*[\/]?>/gi, "\n");
-    text = text.replace(/<\/p>|<\/div>|<\/li>/gi, "\n");
-    text = text.replace(/<li>/gi, "• ");
-    text = text.replace(/&nbsp;/gi, " ");
+    let text = raw.replace(/\r\n?/g, "\n").replace(/\n+/g, " ");
+    text = text.replace(/<br\s*\/?>/gi, "\n");
+    text = text.replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n");
+    text = text.replace(/([^\n])<(?:ul|ol)[^>]*>/gi, "$1\n");
+    text = text.replace(/<li[^>]*>\s*(?:<p[^>]*>\s*)?/gi, "• ");
+    text = text.replace(/&nbsp;|&#160;/gi, " ");
 
     const parser = new DOMParser();
     const doc = parser.parseFromString(text, "text/html");
-    return (doc.body.textContent || "").trim().replace(/\n{3,}/g, "\n\n");
+    return (doc.body.textContent || "")
+      .split("\n")
+      .map((line) => line.replace(/[ \t]+/g, " ").trim())
+      .join("\n")
+      .replace(/•\s*\n\s*/g, "• ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
   };
 
   const renderExpandableNote = (rawNoteText, noteKey, maxLength = 70) => {
