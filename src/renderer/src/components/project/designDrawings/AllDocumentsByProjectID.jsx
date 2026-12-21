@@ -3,6 +3,7 @@ import Service from "../../../api/Service";
 import RenderFiles from "../../ui/RenderFiles";
 import { Loader2, Inbox, ChevronDown, Filter, FileText, Layers, Search, Calendar, X } from "lucide-react";
 import { useParams } from "react-router-dom";
+import { stripHtml } from "../../../utils/stringUtils";
 
 const AllDocumentsByProjectID = ({ projectId }) => {
   const { id } = useParams();
@@ -146,7 +147,7 @@ const AllDocumentsByProjectID = ({ projectId }) => {
       responses.forEach((resp) => {
         if (!resp) return;
         const rFiles = resp.files || (resp.file ? [resp.file] : []);
-        const reasonText = (resp.reason || "").trim();
+        const reasonText = stripHtml(resp.reason || "");
         const descText = (resp.description || "").trim();
         const statusText = (resp.status || resp.wbtStatus || "").trim();
 
@@ -286,8 +287,8 @@ const AllDocumentsByProjectID = ({ projectId }) => {
 
     const matchesFilters = (file, parent = {}) => {
       const name = (file.originalName || file.name || "").toLowerCase();
-      const parentDesc = (parent.description || "").toLowerCase();
-      const reason = (file.responseReason || "").toLowerCase();
+      const parentDesc = stripHtml(parent.description || "").toLowerCase();
+      const reason = stripHtml(file.responseReason || "").toLowerCase();
       const fileType = (file.fileType || "").toLowerCase();
       const originType = (file.originType || "").toLowerCase();
       const query = searchQuery.toLowerCase();
@@ -339,7 +340,7 @@ const AllDocumentsByProjectID = ({ projectId }) => {
       })), "submittals"),
       coordinationDrawings: filterNestedItems((data.coordinationDrawings || []).map((cd) => ({
         ...cd,
-        description: `Coordination Drawing: ${cd.title || cd.description || "No Description"}`,
+        description: `Coordination Drawing: ${cd.title || stripHtml(cd.description) || "No Description"}`,
       })), "coordinationDrawings"),
       progressReports: filterNestedItems((data.progressReports || []).map((pr) => ({
         ...pr,

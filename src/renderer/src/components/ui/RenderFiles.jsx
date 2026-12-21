@@ -17,6 +17,7 @@ import platform from "../../platform";
 import { getAuthSessionItem } from "../../utils/authSession";
 import { toast } from "react-toastify";
 import React from "react";
+import { stripHtml } from "../../utils/stringUtils";
 
 const copyToClipboard = async (text) => {
   try {
@@ -305,6 +306,8 @@ const RenderFiles = ({
       !isResp &&
       (cat === "submittal" || origin === "SUBMITTAL" || table === "submittals");
 
+    const cleanReason = stripHtml(file.responseReason);
+
     return (
       <div
         key={file.id || `file-${index}`}
@@ -355,9 +358,9 @@ const RenderFiles = ({
                   Stage: {file.stage}
                 </span>
               )}
-              {file.responseReason && (
+              {cleanReason && (
                 <span className="text-[11px] text-gray-600 font-medium">
-                  Reason: <span className="font-bold text-gray-900">{file.responseReason}</span>
+                  Reason: <span className="font-bold text-gray-900">{cleanReason}</span>
                 </span>
               )}
               {file.uploadedAt && (
