@@ -23,7 +23,7 @@ import Service from "../../../api/Service";
 import { toast } from "react-toastify";
 import * as XLSX from "xlsx";
 import { jsPDF } from "jspdf";
-import "jspdf-autotable";
+import autoTable from "jspdf-autotable";
 import Logo from '../../../assets/logo.png';
 import WprScheduleTable from "./WprScheduleTable";
 import WprWeeksTable from "./WprWeeksTable";
@@ -1358,126 +1358,464 @@ const WorkProgressReport = ({
     toast.success("Excel sheet exported successfully!");
   };
 
-  // Export layout to PDF using jsPDF
-  const exportToPDF = () => {
+  // Export full WPR layout to PDF using jsPDF + autoTable (matching UI formatting & bullet pointers)
+  const exportToPDF = async (weekLabel) => {
     const doc = new jsPDF("landscape", "pt", "a4");
+    const startX = 40;
+    let finalY = 40;
 
+    const targetRange =
+      weekLabel === "All"
+        ? null
+        : weekLabel
+          ? projectWeeks.find((w) => w.label === weekLabel) || activeWeekRange
+          : activeWeekRange;
+
+    const targetWeekEnding = targetRange?.end
+      ? targetRange.end.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+      : weekEnding || getSunday(new Date()).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+    const rfiRowsForPdf = targetRange
+      ? sortRfis(
+          rawRfis.filter(
+            (r) =>
+              isWithinWeek(r.sentDate, targetRange.start, targetRange.end) ||
+              isWithinWeek(r.responseReceivedDate, targetRange.start, targetRange.end)
+          )
+        )
+      : filteredRfis;
+
+    const scheduleRowsForPdf = targetRange
+      ? sortScheduleRowsByDate(
+          rawScheduleRows.filter(
+            (s) =>
+              isWithinWeek(s.startDate, targetRange.start, targetRange.end) ||
+              isWithinWeek(s.ifaSubDate, targetRange.start, targetRange.end) ||
+              isWithinWeek(s.bfaRecdDate, targetRange.start, targetRange.end) ||
+              isWithinWeek(s.ifcSubDate, targetRange.start, targetRange.end) ||
+              isWithinWeek(s.corSubDate, targetRange.start, targetRange.end)
+          )
+        )
+      : filteredScheduleRows;
+
+    const coRowsForPdf = targetRange
+      ? rawCoRows.filter((c) => isWithinWeek(c.createdAt, targetRange.start, targetRange.end))
+      : filteredCoRows;
+
+    const coordRowsForPdf = targetRange
+      ? rawCoordDrawings.filter((cd) => isWithinWeek(cd.createdAt, targetRange.start, targetRange.end))
+      : filteredCoordDrawings;
+
+    const PDF_STATUS_LABELS = {
+      WAITING_FOR_BFA: "WAITING FOR BFA",
+      BFA_RECEIVED: "BFA RECEIVED",
+      BFA_SENT: "BFA SENT",
+      SUBMITTED_TO_EOR: "SUBMITTED TO EOR",
+      RELEASE_FOR_FABRICATION: "RELEASE FOR FAB",
+      NOT_APPROVED: "NOT APPROVED",
+      REVISED_RESUBMITTAL: "REVISED & RESUBMITTED",
+      REVISED_RESUBMIT_FOR_FABRICATION: "REVISED & RESUB FOR FAB",
+      PENDING: "PENDING",
+      COMPLETE: "BFA - COMPLETE",
+      COMPLETED: "BFA - COMPLETE",
+      CLOSED: "BFA - COMPLETE",
+      PARTIAL: "BFA - PARTIAL",
+      SUCCESS: "BFA - SUCCESS",
+      SENT: "SENT",
+      "100%_COMPLETE": "100% COMPLETE",
+      "100%_CLOSED": "100% COMPLETE",
+    };
+
+    const PDF_STATUS_BADGE_STYLES = {
+      WAITING_FOR_BFA: { fill: [243, 232, 255], text: [126, 34, 206], border: [216, 180, 254] },
+      BFA_RECEIVED: { fill: [209, 250, 229], text: [4, 120, 87], border: [167, 243, 208] },
+      BFA_SENT: { fill: [224, 231, 255], text: [67, 56, 202], border: [199, 210, 254] },
+      SUBMITTED_TO_EOR: { fill: [219, 234, 254], text: [29, 78, 216], border: [191, 219, 254] },
+      RELEASE_FOR_FABRICATION: { fill: [220, 252, 231], text: [21, 128, 61], border: [187, 247, 208] },
+      NOT_APPROVED: { fill: [254, 226, 226], text: [185, 28, 28], border: [254, 202, 202] },
+      REVISED_RESUBMITTAL: { fill: [255, 237, 213], text: [194, 65, 12], border: [254, 215, 170] },
+      REVISED_RESUBMIT_FOR_FABRICATION: { fill: [255, 237, 213], text: [194, 65, 12], border: [254, 215, 170] },
+      PENDING: { fill: [254, 249, 195], text: [161, 98, 7], border: [254, 240, 138] },
+      COMPLETE: { fill: [204, 251, 241], text: [15, 118, 110], border: [153, 246, 228] },
+      COMPLETED: { fill: [204, 251, 241], text: [15, 118, 110], border: [153, 246, 228] },
+      CLOSED: { fill: [204, 251, 241], text: [15, 118, 110], border: [153, 246, 228] },
+      PARTIAL: { fill: [254, 243, 199], text: [180, 83, 9], border: [253, 230, 138] },
+      SUCCESS: { fill: [209, 250, 229], text: [4, 120, 87], border: [167, 243, 208] },
+      SENT: { fill: [243, 244, 246], text: [55, 65, 81], border: [229, 231, 235] },
+      "100%_COMPLETE": { fill: [209, 250, 229], text: [4, 120, 87], border: [167, 243, 208] },
+      "100%_CLOSED": { fill: [209, 250, 229], text: [4, 120, 87], border: [167, 243, 208] },
+    };
+
+    const cleanHtmlForPdf = (rawHtml) => {
+      if (!rawHtml) return "";
+      const raw = String(rawHtml);
+      const hasHtml = /<[a-z][\s\S]*>/i.test(raw);
+      let text = raw.replace(/\r\n?/g, "\n");
+      if (hasHtml) {
+        text = text.replace(/\n+/g, " ");
+      }
+      text = text.replace(/<br\s*\/?>/gi, "\n");
+      text = text.replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n");
+      text = text.replace(/([^\n])<(?:ul|ol)[^>]*>/gi, "$1\n");
+      text = text.replace(/<li[^>]*>\s*(?:<p[^>]*>\s*)?/gi, "• ");
+      text = text.replace(/&nbsp;|&#160;/gi, " ");
+      if (typeof DOMParser !== "undefined") {
+        const docHtml = new DOMParser().parseFromString(text, "text/html");
+        text = docHtml.body.textContent || "";
+      } else {
+        text = text.replace(/<[^>]+>/g, "");
+      }
+      return text
+        .split("\n")
+        .map((l) => l.replace(/[ \t]+/g, " ").trim())
+        .join("\n")
+        .replace(/•\s*\n\s*/g, "• ")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+    };
+
+    const formatNoteForPdf = (rawHtml) => {
+      const cleaned = cleanHtmlForPdf(rawHtml);
+      if (!cleaned || cleaned === "—") return "";
+
+      return cleaned
+        .split(/\n{2,}/)
+        .map((para) => {
+          const lines = para.split("\n").map((l) => l.trim()).filter(Boolean);
+          const merged = [];
+          for (const line of lines) {
+            const isListOrBullet = /^(?:•|-|\*|\d+[.)])\s+/.test(line);
+            const prev = merged[merged.length - 1];
+            const prevEndsHard = prev ? /[:.!?]$/.test(prev) : true;
+            if (!prev || isListOrBullet || prevEndsHard) {
+              merged.push(line);
+            } else {
+              merged[merged.length - 1] = `${prev} ${line}`;
+            }
+          }
+          return merged.join("\n");
+        })
+        .filter(Boolean)
+        .join("\n\n")
+        .toUpperCase();
+    };
+
+    const loadLogoImage = () =>
+      new Promise((resolve) => {
+        const img = new window.Image();
+        img.src = Logo;
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+      });
+
+    const logoImg = await loadLogoImage();
+    const upperText = (v) => String(v || "—").toLocaleUpperCase("en-US");
+    const fmtMetaDate = (d) => (d ? new Date(d).toLocaleDateString("en-US") : "—");
+    const wbtPM = project?.manager ? `${project.manager.firstName || ""} ${project.manager.lastName || ""}`.trim() || "—" : "—";
+
+    // ── Meta / Title-block Table ──────────────────────────────────────────────
+    autoTable(doc, {
+      startY: finalY,
+      margin: { left: startX, right: startX },
+      theme: "grid",
+      styles: { fontSize: 8, cellPadding: 3, textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.5 },
+      body: [
+        [
+          { content: "", rowSpan: 3, colSpan: 2, styles: { minCellWidth: 100 } },
+          {
+            content: upperText(`WEEK ENDING ${targetWeekEnding}`),
+            rowSpan: 3,
+            colSpan: 4,
+            styles: { halign: "center", valign: "middle", fontStyle: "bold", fontSize: 12, fillColor: [230, 240, 255] },
+          },
+          { content: "FORM NO", styles: { fillColor: [255, 250, 230], fontSize: 6, fontStyle: "bold" } },
+          { content: "WBT/PMO/WPR-001", styles: { fontSize: 6 } },
+        ],
+        [
+          { content: "VERSION", styles: { fillColor: [255, 250, 230], fontSize: 6, fontStyle: "bold" } },
+          { content: "1.0", styles: { fontSize: 6 } },
+        ],
+        [
+          { content: "EFF DATE", styles: { fillColor: [255, 250, 230], fontSize: 6, fontStyle: "bold" } },
+          { content: "05/09/2024", styles: { fontSize: 6 } },
+        ],
+        [
+          { content: "CUSTOMER", colSpan: 2, styles: { fontStyle: "bold", fillColor: "#bbf7d0", halign: "center", valign: "middle" } },
+          { content: upperText(project?.fabricator?.fabName || "—"), colSpan: 6, styles: { valign: "middle" } },
+        ],
+        [
+          { content: "PROJECT NAME :", colSpan: 2, styles: { fontStyle: "bold", fillColor: "#bbf7d0", halign: "center", valign: "middle" } },
+          { content: upperText(project?.projectName || project?.name || "—"), colSpan: 2, styles: { valign: "middle" } },
+          { content: "FABRICATOR PROJECT MANAGER", colSpan: 2, styles: { fontStyle: "bold", fillColor: "#bbf7d0", halign: "center", valign: "middle" } },
+          { content: upperText(fabProjectManager || "—"), colSpan: 2, styles: { valign: "middle" } },
+        ],
+        [
+          { content: "WBT PROJECT MANAGER", colSpan: 2, styles: { fontStyle: "bold", fillColor: "#bbf7d0", halign: "center", valign: "middle" } },
+          { content: upperText(wbtPM), colSpan: 2, styles: { valign: "middle" } },
+          { content: "REPORT CIRCULATED TO", colSpan: 2, styles: { fontStyle: "bold", fillColor: "#bbf7d0", halign: "center", valign: "middle" } },
+          { content: upperText(fabCirculatedTo || "—"), colSpan: 2, styles: { valign: "middle" } },
+        ],
+        [
+          { content: "REPORT CIRCULATED TO", colSpan: 2, styles: { fontStyle: "bold", fillColor: "#bbf7d0", halign: "center", valign: "middle" } },
+          { content: upperText(wbtCirculatedTo || "—"), colSpan: 2, styles: { valign: "middle" } },
+          { content: "SOFTWARE", colSpan: 2, styles: { fontStyle: "bold", fillColor: "#bbf7d0", halign: "center", valign: "middle" } },
+          { content: upperText(software || "SDS2"), colSpan: 2, styles: { valign: "middle" } },
+        ],
+        [
+          { content: "PROJECT AWARDED", colSpan: 1, styles: { fontStyle: "bold", halign: "center", valign: "middle" } },
+          { content: fmtMetaDate(project?.startDate), colSpan: 2, styles: { valign: "middle", halign: "center" } },
+          { content: "APPROVAL DATE", colSpan: 1, styles: { fontStyle: "bold", halign: "center", valign: "middle" } },
+          { content: fmtMetaDate(project?.approvalDate), colSpan: 1, styles: { valign: "middle", halign: "center" } },
+          { content: "FAB RELEASED DATE", colSpan: 2, styles: { fontStyle: "bold", halign: "center", valign: "middle" } },
+          { content: fmtMetaDate(project?.fabricationDate), colSpan: 1, styles: { valign: "middle", halign: "center" } },
+        ],
+      ],
+      didDrawCell: (data) => {
+        if (data.row.index === 0 && data.column.index === 0 && logoImg) {
+          const cell = data.cell;
+          const imgRatio = logoImg.width / Math.max(1, logoImg.height);
+          let drawH = 32;
+          let drawW = drawH * imgRatio;
+          if (drawW > cell.width - 10) {
+            drawW = cell.width - 10;
+            drawH = drawW / imgRatio;
+          }
+          if (drawH > cell.height - 10) {
+            drawH = cell.height - 10;
+            drawW = drawH * imgRatio;
+          }
+          const x = cell.x + (cell.width - drawW) / 2;
+          const y = cell.y + (cell.height - drawH) / 2;
+          doc.addImage(logoImg, "PNG", x, y, drawW, drawH);
+        }
+      },
+    });
+    finalY = (doc.lastAutoTable?.finalY || 180) + 20;
+
+    // ── 1. RFI STATUS OVERVIEW ────────────────────────────────────────────────
     doc.setFont("Helvetica", "bold");
-    doc.setFontSize(16);
-    doc.text(`WEEKLY WORK PROGRESS REPORT`, 40, 40);
-
     doc.setFontSize(10);
-    doc.setFont("Helvetica", "normal");
-    doc.text(`Project Name: ${project?.projectName || project?.name || "—"}`, 40, 60);
-    doc.text(`Customer: ${project?.fabricator?.fabName || "—"}`, 40, 75);
-    doc.text(`Week Ending: ${weekEnding}`, 40, 90);
-    doc.text(`Circulated To: ${circulatedTo}`, 40, 105);
+    doc.text("1. RFI STATUS OVERVIEW", startX, finalY);
+    finalY += 10;
 
-    // Add Schedule Table
+    autoTable(doc, {
+      startY: finalY,
+      margin: { left: startX, right: startX },
+      theme: "grid",
+      styles: { fontSize: 7, cellPadding: 3, overflow: "linebreak", textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.5 },
+      headStyles: { fillColor: [241, 245, 249], textColor: [0, 0, 0], fontStyle: "bold" },
+      head: [["RFI NO.", "SENT DATE", "CUSTOMER RESPONSE", "RESPONSE RECEIVED", "WHITEBOARD RESPONSE", "STATUS"]],
+      body: rfiRowsForPdf.map((r) => [
+        upperText(r.rfiNo || "—"),
+        upperText(r.sentDate || "—"),
+        upperText(cleanHtmlForPdf(r.customerResponse) || "—"),
+        upperText(r.responseReceivedDate || "—"),
+        upperText(cleanHtmlForPdf(r.wbtResponse) || "—"),
+        upperText(r.status || "—"),
+      ]),
+    });
+    finalY = (doc.lastAutoTable?.finalY || finalY) + 20;
+
+    // ── 2. PROJECT SCHEDULE / MILESTONES ──────────────────────────────────────
     doc.setFont("Helvetica", "bold");
-    doc.text("1. Project Schedule / Milestones", 40, 130);
-    doc.autoTable({
-      startY: 140,
-      head: [["Phase", "Start Date", "IFA Sub Date", "BFA Recd Date", "IFC Sub Date", "COR Sub Date", "Comments"]],
-      body: filteredScheduleRows.map(s => {
-        const statusPrefix = s.submittalStatus && s.submittalStatus !== "—" ? `[${s.submittalStatus}]` : "";
-        const commentText = s.comments && s.comments !== "—" ? s.comments : "";
-        const combined = statusPrefix && commentText ? `${statusPrefix}\n${commentText}` : statusPrefix || commentText || "—";
-        return [s.phase, s.startDate, s.ifaSubDate, s.bfaRecdDate, s.ifcSubDate, s.corSubDate, combined];
-      }),
-      theme: "grid",
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: "#bbf7d0" }
+    doc.setFontSize(10);
+    doc.text("2. PROJECT SCHEDULE / MILESTONES", startX, finalY);
+    finalY += 10;
+
+    const scheduleBody = [];
+    const scheduleRowMeta = [];
+
+    scheduleRowsForPdf.forEach((s) => {
+      if (Array.isArray(s.unifiedEntries) && s.unifiedEntries.length > 0) {
+        s.unifiedEntries.forEach((entry) => {
+          const statusKey = String(entry.status || "—").replace(/\s+/g, "_").toUpperCase();
+          const statusLabel =
+            PDF_STATUS_LABELS[statusKey] ||
+            (entry.status ? String(entry.status).replace(/_/g, " ").toUpperCase() : "—");
+          const formattedNote = formatNoteForPdf(entry.notes);
+          const isPlaceholderNote = ["Waiting for BFA", "BFA Received", "100% Complete"].some(
+            (p) => p.toLowerCase() === formattedNote.toLowerCase()
+          );
+          const hasNote = Boolean(formattedNote) && !isPlaceholderNote;
+          const hasBadge = statusLabel !== "—";
+
+          const ifaText = entry.ifaDate !== "—" ? `${entry.subject}\n${entry.ifaDate}` : "—";
+          const bfaText = entry.bfaDate !== "—" ? `${entry.subject}\n${entry.bfaDate}` : "—";
+          const ifcText = entry.ifcDate !== "—" ? `${entry.subject}\n${entry.ifcDate}` : "—";
+          const corText = entry.corDate !== "—" ? `${entry.subject}\n${entry.corDate}` : "—";
+
+          scheduleRowMeta.push({ statusKey, statusLabel, hasBadge, hasNote });
+          scheduleBody.push([
+            upperText(s.phase || "—"),
+            upperText(s.startDate || "—"),
+            ifaText.toUpperCase(),
+            bfaText.toUpperCase(),
+            ifcText.toUpperCase(),
+            corText.toUpperCase(),
+            hasNote ? formattedNote : hasBadge ? "" : "—",
+          ]);
+        });
+      } else {
+        const statusKey = String(s.submittalStatus || "—").replace(/\s+/g, "_").toUpperCase();
+        const statusLabel =
+          PDF_STATUS_LABELS[statusKey] ||
+          (s.submittalStatus ? String(s.submittalStatus).replace(/_/g, " ").toUpperCase() : "—");
+        const formattedNote = formatNoteForPdf(s.comments);
+        const hasNote = Boolean(formattedNote);
+        const hasBadge = statusLabel !== "—";
+
+        scheduleRowMeta.push({ statusKey, statusLabel, hasBadge, hasNote });
+        scheduleBody.push([
+          upperText(s.phase || "—"),
+          upperText(s.startDate || "—"),
+          upperText(s.ifaSubDate || "—"),
+          upperText(s.bfaRecdDate || "—"),
+          upperText(s.ifcSubDate || "—"),
+          upperText(s.corSubDate || "—"),
+          hasNote ? formattedNote : hasBadge ? "" : "—",
+        ]);
+      }
     });
 
-    // Add RFI Table
-    const rfiY = doc.previousAutoTable.finalY + 30;
-    doc.text("2. RFIs Overview", 40, rfiY);
-    doc.autoTable({
-      startY: rfiY + 10,
-      head: [["RFI No.", "Sent Date", "Customer Response", "Response Recd Date", "Whiteboard Response", "Status"]],
-      body: filteredRfis.map(r => [r.rfiNo, r.sentDate, r.customerResponse, r.responseReceivedDate, r.wbtResponse, r.status]),
+    autoTable(doc, {
+      startY: finalY,
+      margin: { left: startX, right: startX },
+      head: [["PHASE / SUBJECT", "START DATE", "IFA - SUBMISSION DATE", "BFA - RECD DATE", "IFC - SUB DATE", "COR DRAWING SUBMISSION DATE", "STATUS & COMMENT"]],
+      body: scheduleBody,
       theme: "grid",
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: "#bbf7d0" }
+      styles: { fontSize: 7, cellPadding: 3.5, overflow: "linebreak", valign: "top", textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.5 },
+      headStyles: { fillColor: [241, 245, 249], textColor: [0, 0, 0], fontStyle: "bold" },
+      columnStyles: {
+        0: { cellWidth: 92, fontStyle: "bold" },
+        1: { cellWidth: 56, fontStyle: "bold" },
+        2: { cellWidth: 148 },
+        3: { cellWidth: 74 },
+        4: { cellWidth: 74 },
+        5: { cellWidth: 88 },
+        6: { cellWidth: 228 },
+      },
+      didParseCell: (data) => {
+        if (data.section === "body" && data.column.index === 6) {
+          const metaRow = scheduleRowMeta[data.row.index];
+          if (metaRow?.hasBadge) {
+            data.cell.styles.cellPadding = {
+              top: 20,
+              right: 5,
+              bottom: metaRow.hasNote ? 5 : 4,
+              left: 5,
+            };
+            data.cell.styles.minCellHeight = 20;
+            data.cell.styles.textColor = [55, 65, 81];
+          }
+        }
+      },
+      didDrawCell: (data) => {
+        if (data.section === "body" && data.column.index === 6 && data.cell.height >= 16) {
+          const metaRow = scheduleRowMeta[data.row.index];
+          if (metaRow?.hasBadge) {
+            const badgeStyle = PDF_STATUS_BADGE_STYLES[metaRow.statusKey] || {
+              fill: [243, 244, 246],
+              text: [75, 85, 99],
+              border: [229, 231, 235],
+            };
+            doc.saveGraphicsState();
+            doc.setFont("Helvetica", "bold");
+            doc.setFontSize(6);
+            const padX = 4;
+            const badgeH = 10.5;
+            const badgeW = Math.min(data.cell.width - 10, doc.getTextWidth(metaRow.statusLabel) + padX * 2);
+            const badgeX = data.cell.x + 5;
+            const badgeY = data.cell.y + 4;
+            doc.setFillColor(...badgeStyle.fill);
+            doc.setDrawColor(...badgeStyle.border);
+            doc.setLineWidth(0.5);
+            doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 1, 1, "FD");
+            doc.setTextColor(...badgeStyle.text);
+            doc.text(metaRow.statusLabel, badgeX + padX, badgeY + 7.2);
+            doc.restoreGraphicsState();
+          }
+        }
+      },
     });
+    finalY = (doc.lastAutoTable?.finalY || finalY) + 20;
 
-    // Add Change Orders Table
-    const coY = doc.previousAutoTable.finalY + 30;
-    let finalCoY = coY;
-    if (finalCoY > 500) {
+    // ── 3. CHANGE ORDER AMOUNT ($) MONTHLY BREAKDOWN ──────────────────────────
+    if (finalY > 500) {
       doc.addPage();
-      finalCoY = 40;
+      finalY = 40;
     }
-    doc.text("3. Change Orders Overview", 40, finalCoY);
-    doc.autoTable({
-      startY: finalCoY + 10,
-      head: [["Change Order", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "FY Total"]],
-      body: filteredCoRows.map(c => [
-        c.versionLabel ? `${c.changeOrder} (${c.versionLabel})` : c.changeOrder,
-        c.Jan, c.Feb, c.Mar, c.Apr, c.May, c.Jun, c.Jul, c.Aug, c.Sep, c.Oct, c.Nov, c.Dec, c.total
+    doc.setFont("Helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("3. CHANGE ORDER AMOUNT ($) MONTHLY BREAKDOWN", startX, finalY);
+    finalY += 10;
+
+    autoTable(doc, {
+      startY: finalY,
+      margin: { left: startX, right: startX },
+      head: [["CHANGE ORDER", "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC", "FY TOTAL"]],
+      body: coRowsForPdf.map((c) => [
+        upperText(c.versionLabel ? `${c.changeOrder} (${c.versionLabel})` : c.changeOrder || "—"),
+        upperText(c.Jan || "—"),
+        upperText(c.Feb || "—"),
+        upperText(c.Mar || "—"),
+        upperText(c.Apr || "—"),
+        upperText(c.May || "—"),
+        upperText(c.Jun || "—"),
+        upperText(c.Jul || "—"),
+        upperText(c.Aug || "—"),
+        upperText(c.Sep || "—"),
+        upperText(c.Oct || "—"),
+        upperText(c.Nov || "—"),
+        upperText(c.Dec || "—"),
+        upperText(c.total || "—"),
       ]),
       theme: "grid",
-      styles: { fontSize: 7, cellPadding: 2 },
-      headStyles: { fillColor: "#bbf7d0" }
+      styles: { fontSize: 7, cellPadding: 3, overflow: "linebreak", textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.5, halign: "center" },
+      headStyles: { fillColor: [241, 245, 249], textColor: [0, 0, 0], fontStyle: "bold", halign: "center" },
+      columnStyles: { 0: { halign: "left" } },
     });
 
-    // Add Coordination Drawings Table
-    const coordY = doc.previousAutoTable.finalY + 30;
-    let finalCoordY = coordY;
-    if (finalCoordY > 500) {
-      doc.addPage();
-      finalCoordY = 40;
+    if (coordRowsForPdf.length > 0) {
+      finalY = (doc.lastAutoTable?.finalY || finalY) + 20;
+      if (finalY > 500) {
+        doc.addPage();
+        finalY = 40;
+      }
+      doc.setFont("Helvetica", "bold");
+      doc.setFontSize(10);
+      doc.text("4. COORDINATION DRAWINGS STATUS", startX, finalY);
+      finalY += 10;
+
+      autoTable(doc, {
+        startY: finalY,
+        margin: { left: startX, right: startX },
+        head: [["DRAWING NAME", "STAGE", "STATUS", "DATE CREATED"]],
+        body: coordRowsForPdf.map((cd) => [
+          upperText(cd.title || "—"),
+          upperText(cd.stage || "—"),
+          upperText(cd.status || "—"),
+          upperText(cd.createdAt || "—"),
+        ]),
+        theme: "grid",
+        styles: { fontSize: 7, cellPadding: 3, textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.5 },
+        headStyles: { fillColor: [241, 245, 249], textColor: [0, 0, 0], fontStyle: "bold" },
+      });
     }
-    doc.text("4. Coordination Drawings Status", 40, finalCoordY);
-    doc.autoTable({
-      startY: finalCoordY + 10,
-      head: [["Drawing Name", "Stage", "Status", "Date Created"]],
-      body: filteredCoordDrawings.map(cd => [cd.title, cd.stage, cd.status, cd.createdAt]),
-      theme: "grid",
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: [107, 189, 69] }
-    });
 
-    doc.save(`${project?.projectName || "Project"}_WPR_Report.pdf`);
-    toast.success("PDF report exported successfully!");
+    const safeProjName = (project?.projectName || project?.name || "Project").replace(/[^a-zA-Z0-9 _-]/g, "_").trim() || "Project";
+    const safeWeek = targetRange?.end ? formatDateToYYYYMMDD(targetRange.end) : "Current";
+    doc.save(`${safeProjName}_WPR_Report_${safeWeek}.pdf`);
+    toast.success("WPR PDF report downloaded successfully!");
   };
 
-  // 3. Download WPR Report PDF from backend (GET /wpr/projects/:projectId/report.pdf)
+  // Download formatted WPR Report PDF matching the UI Schedule Status & Comment format
   const handleDownloadPdf = async (weekLabel) => {
     try {
       setIsExportingPdf(true);
-      let targetWeekDate = "";
-      if (weekLabel && weekLabel !== "All") {
-        const wk = projectWeeks.find(w => w.label === weekLabel);
-        if (wk?.end) targetWeekDate = formatDateToYYYYMMDD(wk.end);
-      } else if (activeWeekRange?.end) {
-        targetWeekDate = formatDateToYYYYMMDD(activeWeekRange.end);
-      }
-
-      const blob = await Service.DownloadReportPdf(projectId, targetWeekDate);
-      if (blob) {
-        const url = window.URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
-        const link = document.createElement("a");
-        link.href = url;
-        const safeProjName = (project?.projectName || project?.name || "Project").replace(/[^a-zA-Z0-9_-]/g, "_");
-        const safeWeek = targetWeekDate || "Current";
-        link.setAttribute("download", `${safeProjName}_WPR_${safeWeek}.pdf`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
-        toast.success("WPR PDF report downloaded successfully!");
-        return;
-      }
+      await exportToPDF(weekLabel);
     } catch (err) {
-      console.error("Error downloading backend WPR PDF:", err);
-      if (err?.response?.status === 429) {
-        toast.error("Another WPR report is currently generating. Please wait a moment and try again.");
-        return;
-      }
-      toast.info("Server PDF unavailable, generating client fallback PDF...");
-      exportToPDF();
+      console.error("Error generating WPR PDF:", err);
+      toast.error("Failed to generate WPR PDF: " + (err?.message || "Unknown error"));
     } finally {
       setIsExportingPdf(false);
     }
