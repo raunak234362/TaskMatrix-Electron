@@ -101,9 +101,13 @@ const AllEmployee = () => {
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
+      const empCode = (emp?.employeeProfile?.employeeCode || emp?.employeeCode || "").toLowerCase();
+      const deptName = (emp?.department?.name || "").toLowerCase();
       return (
         emp?.username?.toLowerCase().includes(q) ||
         fullName.includes(q) ||
+        empCode.includes(q) ||
+        deptName.includes(q) ||
         emp?.email?.toLowerCase().includes(q) ||
         emp?.designation?.toLowerCase().includes(q) ||
         emp?.role?.toLowerCase().includes(q)
@@ -116,9 +120,16 @@ const AllEmployee = () => {
       accessorKey: "username",
       header: "Username",
       cell: ({ row }) => (
-        <span className="uppercase font-medium">
-          {row.original.username ? String(row.original.username).toUpperCase() : "—"}
-        </span>
+        <div className="flex flex-col">
+          <span className="uppercase font-bold text-black">
+            {row.original.username ? String(row.original.username).toUpperCase() : "—"}
+          </span>
+          {(row.original.employeeProfile?.employeeCode || row.original.employeeCode) && (
+            <span className="text-[11px] font-semibold text-gray-500 uppercase">
+              {row.original.employeeProfile?.employeeCode || row.original.employeeCode}
+            </span>
+          )}
+        </div>
       ),
     },
     {
@@ -126,14 +137,33 @@ const AllEmployee = () => {
         [r?.firstName, r?.middleName, r?.lastName].filter(Boolean).join(" "),
       header: "Full Name",
       id: "fullName",
+      cell: ({ row }) => (
+        <div className="flex flex-col">
+          <span className="font-semibold text-black">
+            {[row.original?.firstName, row.original?.middleName, row.original?.lastName]
+              .filter(Boolean)
+              .join(" ") || "—"}
+          </span>
+          {row.original?.email && (
+            <span className="text-xs text-gray-500">{row.original.email}</span>
+          )}
+        </div>
+      ),
     },
     {
       accessorKey: "role",
       header: "Role",
       cell: ({ row }) => (
-        <span className="font-bold text-black/60 uppercase tracking-tighter">
-          {row.original.role || "—"}
-        </span>
+        <div className="flex flex-col">
+          <span className="font-bold text-black/80 uppercase tracking-tight text-xs">
+            {row.original.role || "—"}
+          </span>
+          {row.original.department?.name && (
+            <span className="text-[11px] font-semibold text-gray-500">
+              {row.original.department.name}
+            </span>
+          )}
+        </div>
       ),
     },
     { accessorKey: "designation", header: "Designation" },
@@ -143,14 +173,17 @@ const AllEmployee = () => {
       cell: ({ row }) => {
         const active = isTrue(row.original.isActive);
         return (
-          <span className={`px-3 py-1 rounded-none text-[10px] font-black uppercase tracking-[0.1em] border ${active
-            ? "bg-green-50 text-green-700 border-green-200"
-            : "bg-red-50 text-red-700 border-red-200"
-            }`}>
+          <span
+            className={`px-3 py-1 rounded-none text-[11px] font-bold uppercase tracking-wider border ${
+              active
+                ? "bg-green-50 text-green-800 border-green-600/60"
+                : "bg-red-50 text-red-800 border-red-600/60"
+            }`}
+          >
             {active ? "Active" : "Inactive"}
           </span>
         );
-      }
+      },
     },
   ];
 
@@ -174,26 +207,26 @@ const AllEmployee = () => {
   }
 
   return (
-    <div className="bg-white rounded-none shadow-soft border border-black/10 overflow-hidden mt-6">
+    <div className="bg-[#fcfdfc] rounded-none shadow-sm border border-gray-200 overflow-hidden mt-4">
 
       {/* Search and Filters */}
-      <div className="px-8 pt-6 pb-2 flex flex-wrap items-center gap-6">
-        <div className="relative flex-1 max-w-sm group">
+      <div className="px-6 pt-5 pb-4 border-b border-gray-100 bg-white flex flex-wrap items-center gap-4">
+        <div className="relative flex-1 min-w-[240px] max-w-sm group">
           <Search
-            size={18}
-            className="absolute left-4 top-1/2 -translate-y-1/2 text-black/30 group-focus-within:text-black transition-colors"
+            size={16}
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-black/40 group-focus-within:text-green-700 transition-colors"
           />
           <input
             type="text"
-            placeholder="Search by username, name, email..."
+            placeholder="Search by code, username, name, email..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-11 pr-10 py-2.5 bg-gray-50 border border-black rounded-none text-sm font-medium text-black placeholder:text-black/30 focus:outline-none focus:border-green-300 transition-all"
+            className="w-full pl-10 pr-9 h-[38px] bg-white border border-black rounded-none text-sm font-medium text-black placeholder:text-black/40 focus:outline-none focus:border-green-700 transition-all"
           />
           {searchTerm && (
             <button
               onClick={() => setSearchTerm("")}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-black/30 hover:text-black transition-colors text-xl leading-none"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-black/40 hover:text-black transition-colors text-lg leading-none cursor-pointer"
             >
               ×
             </button>
@@ -202,12 +235,12 @@ const AllEmployee = () => {
 
         <div className="flex flex-wrap items-center gap-3">
           {/* Role Filter */}
-          <div className="flex items-center gap-2 px-3.5 py-2.5 bg-gray-50 border border-black rounded-none text-xs font-black uppercase tracking-widest text-black/70 hover:text-black transition-all">
-            <Filter size={14} className="text-black/50" />
+          <div className="flex items-center gap-2 px-3 h-[38px] bg-white border border-black rounded-none text-xs font-bold uppercase tracking-wider text-black">
+            <Filter size={14} className="text-green-700 shrink-0" />
             <select
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value)}
-              className="bg-transparent text-xs font-black uppercase tracking-widest text-black focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs font-bold uppercase tracking-wider text-black focus:outline-none cursor-pointer"
             >
               <option value="All">All Roles</option>
               {roles.filter(r => r !== "All").map((r) => (
@@ -217,11 +250,11 @@ const AllEmployee = () => {
           </div>
 
           {/* Designation Filter */}
-          <div className="flex items-center gap-2 px-3.5 py-2.5 bg-gray-50 border border-black rounded-none text-xs font-black uppercase tracking-widest text-black/70 hover:text-black transition-all">
+          <div className="flex items-center gap-2 px-3 h-[38px] bg-white border border-black rounded-none text-xs font-bold uppercase tracking-wider text-black">
             <select
               value={selectedDesignation}
               onChange={(e) => setSelectedDesignation(e.target.value)}
-              className="bg-transparent text-xs font-black uppercase tracking-widest text-black focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs font-bold uppercase tracking-wider text-black focus:outline-none cursor-pointer"
             >
               <option value="All">All Designations</option>
               {designations.filter(d => d !== "All").map((d) => (
@@ -231,13 +264,13 @@ const AllEmployee = () => {
           </div>
 
           {/* Status Filter */}
-          <div className="flex items-center gap-2 px-3.5 py-2.5 bg-gray-50 border border-black rounded-none text-xs font-black uppercase tracking-widest text-black/70 hover:text-black transition-all">
+          <div className="flex items-center gap-2 px-3 h-[38px] bg-white border border-black rounded-none text-xs font-bold uppercase tracking-wider text-black">
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="bg-transparent text-xs font-black uppercase tracking-widest text-black focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs font-bold uppercase tracking-wider text-black focus:outline-none cursor-pointer"
             >
-              <option value="All">All Status</option>
+              <option value="All">All Statuses</option>
               <option value="Active">Active</option>
               <option value="Inactive">Inactive</option>
             </select>
@@ -245,13 +278,13 @@ const AllEmployee = () => {
         </div>
 
         {(searchTerm || selectedRole !== "All" || selectedDesignation !== "All" || selectedStatus !== "All") && (
-          <span className="ml-auto text-xs font-bold text-black/40 uppercase tracking-widest whitespace-nowrap">
+          <span className="ml-auto px-3 py-1 bg-green-50 border border-green-600/50 text-xs font-bold text-green-800 uppercase tracking-wider whitespace-nowrap">
             {filteredEmployees.length} result{filteredEmployees.length !== 1 ? "s" : ""}
           </span>
         )}
       </div>
 
-      <div className="p-8">
+      <div className="p-6 bg-white">
         <DataTable
           columns={columns}
           data={filteredEmployees}

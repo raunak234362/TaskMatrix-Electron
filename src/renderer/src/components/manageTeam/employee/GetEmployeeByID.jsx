@@ -1,6 +1,16 @@
 // components/employee/GetEmployeeByID.jsx
 import { useEffect, useState, useCallback, useMemo } from "react";
+import { useSelector } from "react-redux";
 import Service from "../../../api/Service";
+import {
+  EmployeeBankSalarySection,
+  EmployeeFamilySection,
+  EmployeeOverviewSection,
+  EmployeeQualificationsProbationSection,
+  EmployeeStatutoryDocumentsSection,
+  HR_PRIVILEGED_ROLES,
+  unwrapData,
+} from "./EmployeeHRSections";
 import {
   appendMonthlyTaskHoursToPdf,
   appendMonthlyTaskHoursToWorkbook,
@@ -40,7 +50,12 @@ import {
   FileSpreadsheet,
   FileText as FilePdf,
   X,
-  FileText
+  FileText,
+  UserCheck,
+  GraduationCap,
+  Users,
+  CreditCard,
+  Landmark,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
@@ -462,10 +477,15 @@ import { createPortal } from "react-dom";
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const GetEmployeeByID = ({ id, onClose }) => {
+  const currentUser = useSelector((state) => state.userInfo?.userDetail);
   const [employee, setEmployee] = useState(null);
+  const [hrProfile, setHrProfile] = useState(null);
+  const [onboardingStatus, setOnboardingStatus] = useState(null);
+  const [activeTab, setActiveTab] = useState("overview");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [editModel, setEditModel] = useState(null);
+  const [editInitialTab, setEditInitialTab] = useState("account");
 
   // EPS
   const [epsData, setEpsData] = useState(null);
@@ -491,6 +511,15 @@ const GetEmployeeByID = ({ id, onClose }) => {
   const TASKS_PER_PAGE = 15;
 
   const userRole = sessionStorage.getItem("userRole")?.toLowerCase() || "";
+  const normalizedRole = (sessionStorage.getItem("userRole") || "")
+    .toUpperCase()
+    .trim()
+    .replace(/[\s-]+/g, "_");
+  const isHrPrivileged = HR_PRIVILEGED_ROLES.includes(normalizedRole);
+  const isHrOrAdmin = ["ADMIN", "SYSTEM_ADMIN", "HUMAN_RESOURCE"].includes(normalizedRole);
+  const isSelf = Boolean(currentUser?.id && id && String(currentUser.id) === String(id));
+  const canViewHrSections = isHrPrivileged || isSelf;
+  const canEditSelfOrHr = isHrOrAdmin;
 
   // ── Fetchers ────────────────────────────────────────────────────────────────
 
@@ -498,8 +527,14 @@ const GetEmployeeByID = ({ id, onClose }) => {
     if (!id) { setError("Invalid employee ID"); setLoading(false); return; }
     try {
       setLoading(true); setError(null);
-      const res = await Service.FetchEmployeeByID(id);
-      setEmployee(res?.data?.user || null);
+      const [userRes, profileRes, onboardingRes] = await Promise.all([
+        Service.FetchEmployeeByID(id),
+        Service.GetEmployeeProfile(id).catch(() => null),
+        Service.GetEmployeeOnboardingStatus(id).catch(() => null),
+      ]);
+      setEmployee(userRes?.data?.user || null);
+      setHrProfile(unwrapData(profileRes));
+      setOnboardingStatus(unwrapData(onboardingRes));
     } catch (err) {
       setError("Failed to load employee");
       console.error(err);
@@ -1051,8 +1086,14 @@ const GetEmployeeByID = ({ id, onClose }) => {
     return ["ALL", ...Array.from(s).sort()];
   }, [allTasks]);
 
-  const handleModel = (emp) => setEditModel(emp);
-  const handleModelClose = () => setEditModel(null);
+  const handleModel = (emp, tab = "account") => {
+    setEditInitialTab(tab);
+    setEditModel(emp);
+  };
+  const handleModelClose = () => {
+    setEditModel(null);
+    setEditInitialTab("account");
+  };
 
   // ── Guards ───────────────────────────────────────────────────────────────────
 
@@ -1084,38 +1125,84 @@ const GetEmployeeByID = ({ id, onClose }) => {
     );
   }
 
+  const isClientOrCdEmployee = [
+    "CLIENT",
+    "CLIENT_ADMIN",
+    "CLIENT_PROJECT_COORDINATOR",
+    "CLIENT_GENERAL_CONSTRUCTOR",
+    "CLIENT_ESTIMATOR",
+    "CLIENT_ACCOUNTANT",
+    "CONNECTION_DESIGNER_ADMIN",
+    "CONNECTION_DESIGNER_ENGINEER",
+  ].includes(String(employee?.role || "").toUpperCase());
+
+  const showEpsTab = employee?.role !== "CLIENT" && employee?.role !== "CLIENT_ADMIN";
+  const showPerformanceTab = ![
+    "client",
+    "client_admin",
+    "connection_designer_engineer",
+    "connection_designer_admin",
+  ].includes(userRole);
+  const showHrSubTabs = !isClientOrCdEmployee && canViewHrSections;
+
+  const sidebarTabs = [
+    { key: "overview", label: "Overview & Profile", icon: UserCheck, visible: true },
+    { key: "qualifications", label: "Qualifications & Probation", icon: GraduationCap, visible: showHrSubTabs },
+    { key: "family", label: "Family Members", icon: Users, visible: showHrSubTabs },
+    { key: "statutory", label: "Statutory & Docs", icon: CreditCard, visible: showHrSubTabs },
+    { key: "bankSalary", label: "Bank & Salary", icon: Landmark, visible: showHrSubTabs },
+    { key: "eps", label: "EPS & Efficiency", icon: TrendingUp, visible: showEpsTab },
+    { key: "tasks", label: "Task Performance", icon: ListTodo, visible: showPerformanceTab },
+  ].filter((t) => t.visible);
+
   // ── Render ───────────────────────────────────────────────────────────────────
   return createPortal(
     <div className="fixed inset-0 z-[11000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-none shadow-2xl border border-black overflow-hidden animate-in fade-in zoom-in duration-200 w-full max-w-[95vw] mx-auto flex flex-col h-[95vh]">
-        {/* Header */}
-        <header className="flex items-center justify-between p-6 border-b border-black bg-green-200 sticky top-0 z-10 shrink-0">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-green-50 rounded-none text-black border border-black shadow-sm">
-              <Zap className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-black uppercase">
-                {employee.firstName} {employee.middleName} {employee.lastName}
+      <div className="bg-[#fcfdfc] rounded-none shadow-2xl border border-gray-200 overflow-hidden animate-in fade-in zoom-in duration-200 w-full max-w-[95vw] mx-auto flex flex-col h-[95vh]">
+        {/* Header matching ProjectHeader */}
+        <header className="sticky top-0 z-30 bg-[#fcfdfc] flex flex-col md:flex-row md:items-start justify-between gap-4 p-6 pb-4 border-b border-gray-100 shrink-0">
+          <div>
+            <div className="flex flex-wrap items-center gap-4">
+              <h2 className="text-lg md:text-2xl font-semibold text-gray-900 tracking-tight uppercase">
+                {[employee.firstName, employee.middleName, employee.lastName].filter(Boolean).join(" ")}
               </h2>
-              <div className="flex items-center gap-2 mt-1">
-                <p className="text-[10px] font-bold text-black uppercase">
-                  {employee.designation || "EMPLOYEE PROFILE"}
-                </p>
-                <span
-                  className={`px-2 py-0.5 rounded-none text-[8px] font-bold uppercase border ${employee.isActive ? "bg-green-50 text-black border-green-700" : "bg-red-50 text-black border-red-700"
-                    }`}
-                >
-                  {employee.isActive ? "Active" : "Inactive"}
+              <span
+                className={`px-4 py-1 border rounded-none font-bold text-xs uppercase tracking-tight inline-flex items-center justify-center ${
+                  employee.isActive
+                    ? "bg-green-50 text-green-800 border-green-600/60"
+                    : "bg-red-50 text-red-800 border-red-600/60"
+                }`}
+              >
+                {employee.isActive ? "Active" : "Inactive"}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 mt-3">
+              {hrProfile?.employeeCode && (
+                <span className="px-4 py-1 bg-gray-200 text-black border border-gray-500 rounded-none font-bold text-xs uppercase tracking-tight shadow-sm inline-flex items-center justify-center">
+                  EMP CODE: {hrProfile.employeeCode}
                 </span>
-              </div>
+              )}
+              <span className="px-4 py-1 bg-blue-50 text-blue-800 border border-blue-600/60 rounded-none font-bold text-xs uppercase tracking-tight inline-flex items-center justify-center">
+                {employee.designation || "EMPLOYEE PROFILE"}
+              </span>
+              {(employee.department?.name || hrProfile?.user?.department?.name) && (
+                <span className="px-4 py-1 bg-gray-100 text-black border border-gray-400 rounded-none font-bold text-xs uppercase tracking-tight inline-flex items-center justify-center">
+                  DEPT: {employee.department?.name || hrProfile?.user?.department?.name}
+                </span>
+              )}
+              {hrProfile?.tenureLabel && (
+                <span className="px-4 py-1 bg-green-50 text-green-800 border border-green-600/60 rounded-none font-bold text-xs uppercase tracking-tight inline-flex items-center justify-center">
+                  TENURE: {hrProfile.tenureLabel}
+                </span>
+              )}
             </div>
           </div>
-          <div className="flex items-center gap-3">
+
+          <div className="flex flex-wrap items-center gap-2 md:mt-1">
             {(userRole === "admin" || userRole === "deputy_manager" || userRole === "operation_executive" || userRole === "human_resource") && (
               <button
                 onClick={() => handleModel(employee)}
-                className="flex items-center gap-2 px-5 py-1.5 bg-green-50 text-black border-2 border-green-700/80 rounded-lg hover:bg-green-100 transition-all font-bold text-sm uppercase tracking-tight shadow-sm cursor-pointer"
+                className="flex items-center gap-2 px-6 py-1.5 bg-green-50 text-black border-2 border-green-700/80 rounded-none hover:bg-green-100 transition-all font-bold text-sm uppercase tracking-tight shadow-sm cursor-pointer"
               >
                 <Edit2 className="w-4 h-4 text-black" />
                 Edit Profile
@@ -1123,46 +1210,106 @@ const GetEmployeeByID = ({ id, onClose }) => {
             )}
             <button
               onClick={onClose}
-              className="px-5 py-1.5 bg-red-50 text-black border-2 border-red-700/80 rounded-lg hover:bg-red-100 transition-all font-bold text-sm uppercase tracking-tight shadow-sm cursor-pointer"
+              className="px-6 py-1.5 bg-red-50 text-black border-2 border-red-700/80 rounded-none hover:bg-red-100 transition-all font-bold text-sm uppercase tracking-tight shadow-sm cursor-pointer"
             >
               Close
             </button>
           </div>
         </header>
 
-        <div className="p-8 overflow-y-auto custom-scrollbar flex-1 space-y-10">
-          {/* ── Profile Grid ── */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-16 gap-y-6">
-            <div className="space-y-4">
-              <InfoRow label="Username" value={employee.username ? String(employee.username).toUpperCase() : "—"} />
-              <InfoRow label="Email" value={employee.email} href={`mailto:${employee.email}`} />
-              <InfoRow
-                label="Phone"
-                value={
-                  <span>
-                    {employee.phone}
-                    {employee.extension && (
-                      <span className="text-xs ml-1 font-bold">(Ext: {employee.extension})</span>
-                    )}
-                  </span>
-                }
-                href={`tel:${employee.phone}`}
-              />
+        {/* Scrollable Body with Left Sidebar matching GetProjectById */}
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
+          <div className="flex flex-col lg:flex-row gap-6 items-start">
+            {/* Sidebar */}
+            <div className="w-full lg:w-64 shrink-0 flex flex-row lg:flex-col gap-1 border-b lg:border-b-0 lg:border-r border-gray-100 pb-4 lg:pb-0 lg:pr-4 overflow-x-auto lg:overflow-x-visible sticky top-0 bg-[#fcfdfc] z-20 self-start no-scrollbar">
+              {sidebarTabs.map(({ key, label, icon: TabIcon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActiveTab(key)}
+                  className={`flex items-center gap-3 px-4 py-2.5 text-sm font-semibold tracking-normal rounded-none transition-all text-left cursor-pointer shrink-0 ${
+                    activeTab === key
+                      ? "bg-green-50 text-green-700 font-bold border-b-4 lg:border-b-0 lg:border-l-4 border-green-600 pl-3"
+                      : "text-black hover:bg-gray-50 hover:text-black border-b-4 lg:border-b-0 lg:border-l-4 border-transparent"
+                  }`}
+                >
+                  <TabIcon
+                    className={`w-4 h-4 shrink-0 ${
+                      activeTab === key ? "text-green-600" : "text-black"
+                    }`}
+                  />
+                  <span>{label}</span>
+                </button>
+              ))}
             </div>
-            <div className="space-y-4">
-              <InfoRow label="Alt Phone" value={employee.altPhone || "—"} />
-              <InfoRow label="Landline" value={employee.landline || "—"} />
-              <InfoRow label="Alt Landline" value={employee.altLandline || "—"} />
-            </div>
-            <div className="space-y-4">
-              <InfoRow label="Designation" value={employee.designation} />
-              <InfoRow label="Created" value={formatDateTime(employee.createdAt)} />
-              <InfoRow label="Updated" value={formatDateTime(employee.updatedAt)} />
-            </div>
-          </div>
-          {/* ── EPS ── */}
-          {employee?.role !== "CLIENT" && employee?.role !== "CLIENT_ADMIN" && (
-            <div className="pt-8 border-t border-black/5">
+
+            {/* Right Tab Content */}
+            <div className="flex-1 min-w-0 bg-white border border-gray-200 p-6 w-full space-y-8">
+              {activeTab === "overview" && (
+                <EmployeeOverviewSection
+                  employee={employee}
+                  profile={hrProfile}
+                  onboardingStatus={onboardingStatus}
+                  canEdit={
+                    userRole === "admin" ||
+                    userRole === "deputy_manager" ||
+                    userRole === "operation_executive" ||
+                    userRole === "human_resource"
+                  }
+                  onEditEmployee={() => handleModel(employee, hrProfile ? "account" : "hrProfile")}
+                />
+              )}
+
+              {activeTab === "qualifications" && showHrSubTabs && (
+                <EmployeeQualificationsProbationSection
+                  userId={id}
+                  profile={hrProfile}
+                  canEditSelfOrHr={canEditSelfOrHr}
+                  isHrPrivileged={isHrOrAdmin}
+                  onInitializeProfile={
+                    isHrOrAdmin ? () => handleModel(employee, "hrProfile") : undefined
+                  }
+                  onProfileMutated={fetchEmployee}
+                />
+              )}
+
+              {activeTab === "family" && showHrSubTabs && (
+                <EmployeeFamilySection
+                  userId={id}
+                  profile={hrProfile}
+                  canEditSelfOrHr={canEditSelfOrHr}
+                  onInitializeProfile={
+                    isHrOrAdmin ? () => handleModel(employee, "hrProfile") : undefined
+                  }
+                />
+              )}
+
+              {activeTab === "statutory" && showHrSubTabs && (
+                <EmployeeStatutoryDocumentsSection
+                  userId={id}
+                  profile={hrProfile}
+                  canEditSelfOrHr={canEditSelfOrHr}
+                  onInitializeProfile={
+                    isHrOrAdmin ? () => handleModel(employee, "hrProfile") : undefined
+                  }
+                />
+              )}
+
+              {activeTab === "bankSalary" && showHrSubTabs && (
+                <EmployeeBankSalarySection
+                  userId={id}
+                  profile={hrProfile}
+                  canEditSelfOrHr={canEditSelfOrHr}
+                  isHrPrivileged={isHrOrAdmin}
+                  onInitializeProfile={
+                    isHrOrAdmin ? () => handleModel(employee, "hrProfile") : undefined
+                  }
+                />
+              )}
+
+              {/* ── EPS ── */}
+              {activeTab === "eps" && showEpsTab && (
+                <div>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
                 <h3 className="text-lg font-bold text-black uppercase">Employee Performance Score</h3>
                 <div className="flex items-center gap-2">
@@ -1308,13 +1455,8 @@ const GetEmployeeByID = ({ id, onClose }) => {
           )}
 
           {/* ── Task Performance Report ── */}
-          {![
-            "client",
-            "client_admin",
-            "connection_designer_engineer",
-            "connection_designer_admin",
-          ].includes(userRole) && (
-              <div className="pt-8 border-t border-black/5">
+          {activeTab === "tasks" && showPerformanceTab && (
+              <div>
 
                 {/* Section Header */}
                 <div className="flex items-center justify-between mb-6">
@@ -1660,21 +1802,13 @@ const GetEmployeeByID = ({ id, onClose }) => {
                 )}
               </div>
             )}
-          {/* ── Address ── */}
-          {(employee.address || employee.city || employee.state || employee.country || employee.zipCode) && (
-            <div className="pt-8 border-t border-black/5">
-              <h4 className="text-[10px] font-bold text-black uppercase mb-4">Address Information</h4>
-              <div className="text-sm space-y-2 text-black font-bold tracking-tight">
-                {employee.address && <p>{employee.address}</p>}
-                <p>{[employee.city, employee.state, employee.zipCode].filter(Boolean).join(", ") || "—"}</p>
-                {employee.country && <p>{employee.country}</p>}
-              </div>
-            </div>
-          )}
-
-
           {editModel && (
-            <EditEmployee employeeData={employee} onClose={handleModelClose} onSuccess={fetchEmployee} />
+            <EditEmployee
+              employeeData={employee}
+              initialTab={editInitialTab}
+              onClose={handleModelClose}
+              onSuccess={fetchEmployee}
+            />
           )}
 
           {showDateRangeModal && (
@@ -1686,6 +1820,8 @@ const GetEmployeeByID = ({ id, onClose }) => {
               onExport={handleExport}
             />
           )}
+            </div>
+          </div>
         </div>
       </div>
     </div>,
