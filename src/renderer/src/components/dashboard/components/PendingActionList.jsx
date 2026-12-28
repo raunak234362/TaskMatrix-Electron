@@ -365,7 +365,7 @@ const PendingActionList = ({ isOpen, onClose, type, data = { wbt: [], clientSide
             header: 'Date',
             cell: ({ row }) => (
                 <span className="text-xs text-gray-500 whitespace-nowrap">
-                    {row.original.createdAt ? new Date(row.original.createdAt).toLocaleDateString() : '—'}
+                    {row.original.createdAt ? new Date(row.original.createdAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : '—'}
                 </span>
             )
         }
@@ -624,8 +624,8 @@ const PendingActionList = ({ isOpen, onClose, type, data = { wbt: [], clientSide
             header: 'Date',
             cell: ({ row }) => (
                 <span className="text-sm text-black whitespace-nowrap">
-                    {row.original.createdAt ? new Date(row.original.createdAt).toLocaleDateString() :
-                        row.original.date ? new Date(row.original.date).toLocaleDateString() : 'N/A'}
+                    {row.original.createdAt ? new Date(row.original.createdAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) :
+                        row.original.date ? new Date(row.original.date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : 'N/A'}
                 </span>
             )
         }

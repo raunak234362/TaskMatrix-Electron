@@ -118,7 +118,7 @@ const OperationExecutiveMTOSection = ({ allRfqs = [], invoices = [], onRFQClick 
 
     const closeModal = () => setModalState({ open: false, title: '', data: [] })
 
-    const formatDate = (d) => d ? new Date(d).toLocaleDateString() : '—'
+    const formatDate = (d) => d ? new Date(d).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : '—'
 
     const statusBadge = (row) => {
         const s = (row.wbtStatus || row.status || 'PENDING').toUpperCase()
@@ -137,7 +137,7 @@ const OperationExecutiveMTOSection = ({ allRfqs = [], invoices = [], onRFQClick 
         let cls = 'text-gray-500'
         if (d < today) cls = 'bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded-lg'
         else if (d.getTime() === today.getTime()) cls = 'bg-yellow-50 text-yellow-700 border border-yellow-200 px-2 py-0.5 rounded-lg'
-        return <span className={`text-xs font-black uppercase ${cls}`}>{d.toLocaleDateString()}</span>
+        return <span className={`text-xs font-black uppercase ${cls}`}>{d.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}</span>
     }
 
     return (

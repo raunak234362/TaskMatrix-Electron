@@ -77,17 +77,18 @@ const TeamReportModal = ({
     switch (dateFilter.type) {
       case "specificDate":
         return new Date(dateFilter.date).toLocaleDateString("en-US", {
-          day: "numeric",
-          month: "long",
+          day: "2-digit",
+          month: "2-digit",
           year: "numeric",
         });
       case "week":
         return `${new Date(dateFilter.weekStart).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          year: "numeric",
         })} - ${new Date(dateFilter.weekEnd).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
+          month: "2-digit",
+          day: "2-digit",
           year: "numeric",
         })}`;
       case "month":
@@ -106,11 +107,12 @@ const TeamReportModal = ({
         })}`;
       case "dateRange":
         return `${new Date(dateFilter.startDate).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          year: "numeric",
         })} - ${new Date(dateFilter.endDate).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
+          month: "2-digit",
+          day: "2-digit",
           year: "numeric",
         })}`;
       default:
@@ -238,7 +240,7 @@ const TeamReportModal = ({
     doc.text(`Role: ${m.role}`, 14, startY + 6);
     doc.text(`Team: ${teamName}`, 14, startY + 11);
     doc.text(`Report Period: ${getReadableDateFilter()}`, 14, startY + 16);
-    doc.text(`Generated on: ${new Date().toLocaleDateString()}`, 14, startY + 21);
+    doc.text(`Generated on: ${new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}`, 14, startY + 21);
 
     // Summary Cards (drawn manually)
     const cardWidth = 42;
@@ -286,7 +288,7 @@ const TeamReportModal = ({
           return sum + (entry.duration || 0) / 60;
         }, 0)
       ) + " hrs",
-      t.start_date || t.startDate ? new Date(t.start_date || t.startDate).toLocaleDateString() : "N/A",
+      t.start_date || t.startDate ? new Date(t.start_date || t.startDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "N/A",
     ]);
 
     autoTable(doc, {
@@ -328,7 +330,7 @@ const TeamReportModal = ({
       const sheetData = [
         ["Member Name", activeMember.fullName],
         ["Period", getReadableDateFilter()],
-        ["Generated On", new Date().toLocaleDateString()],
+        ["Generated On", new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })],
         [],
         ["PERFORMANCE METRICS"],
         ["Assigned Hours", "Worked Hours", "Tasks Completed", "Total Tasks", "Efficiency"],
@@ -356,7 +358,7 @@ const TeamReportModal = ({
           task.name || task.subject || "Untitled Task",
           task.status || "N/A",
           task.start_date || task.startDate
-            ? new Date(task.start_date || task.startDate).toLocaleDateString("en-GB")
+            ? new Date(task.start_date || task.startDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
             : "N/A",
           task.allocationLog && task.allocationLog.allocatedHours !== undefined && task.allocationLog.allocatedHours !== null
             ? safeParseFloat(task.allocationLog.allocatedHours)
@@ -400,7 +402,7 @@ const TeamReportModal = ({
         const sheetData = [
           ["Member Name", m.fullName],
           ["Period", getReadableDateFilter()],
-          ["Generated On", new Date().toLocaleDateString()],
+          ["Generated On", new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })],
           [],
           ["PERFORMANCE METRICS"],
           ["Assigned Hours", "Worked Hours", "Tasks Completed", "Total Tasks", "Efficiency"],
@@ -428,7 +430,7 @@ const TeamReportModal = ({
             task.name || task.subject || "Untitled Task",
             task.status || "N/A",
             task.start_date || task.startDate
-              ? new Date(task.start_date || task.startDate).toLocaleDateString("en-GB")
+              ? new Date(task.start_date || task.startDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
               : "N/A",
             task.allocationLog && task.allocationLog.allocatedHours !== undefined && task.allocationLog.allocatedHours !== null
             ? safeParseFloat(task.allocationLog.allocatedHours)
@@ -730,9 +732,9 @@ const TeamReportModal = ({
                                 </td>
                                 <td className="px-4 py-3 text-center font-bold text-gray-700">
                                   {task.start_date || task.startDate
-                                    ? new Date(task.start_date || task.startDate).toLocaleDateString("en-GB", {
+                                    ? new Date(task.start_date || task.startDate).toLocaleDateString("en-US", {
                                         day: "2-digit",
-                                        month: "short",
+                                        month: "2-digit",
                                         year: "numeric",
                                       })
                                     : "N/A"}

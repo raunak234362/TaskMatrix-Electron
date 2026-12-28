@@ -27,7 +27,7 @@ const CommitRow = ({ c, repoOwner, repoName }) => {
           <div className="flex items-center gap-2">
             {expanded ? <ChevronUp className="w-3.5 h-3.5 text-black/40" /> : <ChevronDown className="w-3.5 h-3.5 text-black/40 group-hover:text-green-600 transition-colors" />}
             <div>
-              {new Date(c.commit.author.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} <br/>
+              {new Date(c.commit.author.date).toLocaleDateString("en-US", { day: '2-digit', month: "2-digit", year: 'numeric' })} <br/>
               <span className="text-[10px] text-black/40 font-bold uppercase">
                 {new Date(c.commit.author.date).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
               </span>
@@ -125,7 +125,7 @@ const RepositoryWiseView = ({ commits, repos }) => {
       
       if (repoCommits.length > 0) {
         const date = new Date(repoCommits[0].commit.author.date);
-        lastCommitDate = `${date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} ${date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`;
+        lastCommitDate = `${date.toLocaleDateString("en-US", { day: '2-digit', month: "2-digit", year: 'numeric' })} ${date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`;
         latestMessage = repoCommits[0].commit.message;
       }
 

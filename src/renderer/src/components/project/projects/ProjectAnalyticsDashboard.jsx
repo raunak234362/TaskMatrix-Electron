@@ -204,7 +204,7 @@ const ProjectAnalyticsDashboard = ({ projectId }) => {
         : parseFloat(t.hours) || 0,
       (calculateWorkedSeconds(t) / 3600).toFixed(2),
       t.status,
-      t.created_at ? new Date(t.created_at).toLocaleDateString() : "N/A",
+      t.created_at ? new Date(t.created_at).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "N/A",
     ]);
 
     const csvContent = [
@@ -491,7 +491,7 @@ const ProjectAnalyticsDashboard = ({ projectId }) => {
                       <p className="text-sm text-black font-normal mt-0.5">
                         Due:{" "}
                         {ms.approvalDate
-                          ? new Date(ms.approvalDate).toLocaleDateString()
+                          ? new Date(ms.approvalDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
                           : "TBD"}
                       </p>
                     </div>

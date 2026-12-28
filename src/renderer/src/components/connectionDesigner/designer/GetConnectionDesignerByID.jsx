@@ -102,7 +102,7 @@ const GetConnectionDesignerByID = ({ id, onClose }) => {
             <div className="flex items-center gap-4 mt-1">
               <span className="flex items-center gap-1.5 text-sm font-bold text-black uppercase tracking-widest">
                 <Calendar size={12} className="text-green-500" />
-                SINCE {new Date(designer.createdAt).toLocaleDateString()}
+                SINCE {new Date(designer.createdAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
               </span>
               <span className="flex items-center gap-1.5 text-sm font-bold text-black uppercase tracking-widest">
                 <Globe size={12} className="text-green-500" />

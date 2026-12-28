@@ -37,7 +37,7 @@ const SubmittalListModal = ({ isOpen, onClose, data }) => {
       cell: ({ row }) => (
         <span className="text-gray-700">
           {row.original.approvalDate
-            ? new Date(row.original.approvalDate).toLocaleDateString()
+            ? new Date(row.original.approvalDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
             : 'N/A'}
         </span>
       )

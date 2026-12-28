@@ -368,7 +368,7 @@ const AllSubmittals = ({ submittalData, projectId, onUpdate }) => {
                                 className={`text-sm font-bold flex items-center gap-1 ${isOverdue ? 'text-red-500' : 'text-gray-500'} tracking-normal`}
                               >
                                 {isOverdue && <AlertCircle size={10} />}
-                                Due: {new Date(dueDate).toLocaleDateString()}
+                                Due: {new Date(dueDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
                               </span>
                             )}
                           </div>

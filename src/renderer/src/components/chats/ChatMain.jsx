@@ -266,9 +266,9 @@ const ChatMain = ({ activeChat, setActiveChat, onMessageSent, project }) => {
                     ? "Today"
                     : messageDate === yesterday
                       ? "Yesterday"
-                      : new Date(msg.time).toLocaleDateString(undefined, {
-                        month: "short",
-                        day: "numeric",
+                      : new Date(msg.time).toLocaleDateString("en-US", {
+                        month: "2-digit",
+                        day: "2-digit",
                         year: "numeric",
                       });
 

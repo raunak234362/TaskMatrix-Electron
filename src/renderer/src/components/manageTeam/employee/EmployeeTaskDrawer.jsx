@@ -109,9 +109,9 @@ const EmployeeTaskDrawer = ({ taskId, onClose }) => {
                 {
                   label: "Created",
                   value: task.created_on
-                    ? new Date(task.created_on).toLocaleDateString("en-GB", {
+                    ? new Date(task.created_on).toLocaleDateString("en-US", {
                         day: "2-digit",
-                        month: "short",
+                        month: "2-digit",
                         year: "numeric"
                       })
                     : "—"
@@ -125,9 +125,9 @@ const EmployeeTaskDrawer = ({ taskId, onClose }) => {
                 {
                   label: "Due Date",
                   value: task.due_date
-                    ? new Date(task.due_date).toLocaleDateString("en-GB", {
+                    ? new Date(task.due_date).toLocaleDateString("en-US", {
                         day: "2-digit",
-                        month: "short",
+                        month: "2-digit",
                         year: "numeric"
                       })
                     : "—"

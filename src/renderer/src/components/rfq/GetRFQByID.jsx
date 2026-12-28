@@ -346,9 +346,9 @@ const GetRFQByID = ({ id, onClose, onDelete }) => {
             header: "Created",
             cell: ({ row }) => (
                 <span className="text-black text-xs font-bold uppercase tracking-widest leading-none">
-                    {new Date(row.original.createdAt).toLocaleDateString("en-IN", {
+                    {new Date(row.original.createdAt).toLocaleDateString("en-US", {
                         day: '2-digit',
-                        month: 'short'
+                        month: "2-digit"
                     })}
                     {" : "}
                     <span className="text-xs">
@@ -412,9 +412,9 @@ const GetRFQByID = ({ id, onClose, onDelete }) => {
             header: "Created",
             cell: ({ row }) => (
                 <span className="text-gray-800 text-xs font-bold uppercase tracking-widest leading-none">
-                    {new Date(row.original.createdAt).toLocaleDateString("en-IN", {
+                    {new Date(row.original.createdAt).toLocaleDateString("en-US", {
                         day: '2-digit',
-                        month: 'short'
+                        month: "2-digit"
                     })}
                 </span>
             ),
@@ -484,9 +484,9 @@ const GetRFQByID = ({ id, onClose, onDelete }) => {
             header: "Created",
             cell: ({ row }) => (
                 <span className="text-black text-xs font-bold uppercase tracking-widest leading-none">
-                    {new Date(row.original.createdAt).toLocaleDateString("en-IN", {
+                    {new Date(row.original.createdAt).toLocaleDateString("en-US", {
                         day: '2-digit',
-                        month: 'short'
+                        month: "2-digit"
                     })}
                     {" : "}
                     <span className="text-xs">
@@ -700,7 +700,7 @@ const GetRFQByID = ({ id, onClose, onDelete }) => {
                                                 files={rfq?.CDAttachments || []}
                                                 table="rFQ"
                                                 parentId={rfq?.id}
-                                                formatDate={(date) => new Date(date).toLocaleDateString()}
+                                                formatDate={(date) => new Date(date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
                                             />
                                         </div>
 
@@ -738,7 +738,7 @@ const GetRFQByID = ({ id, onClose, onDelete }) => {
                                     label="Due Date"
                                     value={
                                         rfq?.estimationDate
-                                            ? new Date(rfq.estimationDate).toLocaleDateString()
+                                            ? new Date(rfq.estimationDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
                                             : "N/A"
                                     }
                                 />
@@ -915,7 +915,7 @@ const GetRFQByID = ({ id, onClose, onDelete }) => {
                                 files={rfq?.files || []}
                                 table="rFQ"
                                 parentId={rfq?.id}
-                                formatDate={(date) => new Date(date).toLocaleDateString()}
+                                formatDate={(date) => new Date(date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
                             />
                             {userRole !== "CLIENT" && (
                                 <div className="flex flex-col gap-3 pt-2">
@@ -1023,7 +1023,7 @@ const GetRFQByID = ({ id, onClose, onDelete }) => {
                                                                 table="followups"
                                                                 parentId={selectedFollowUp.id || selectedFollowUp._id}
                                                                 rfqId={id}
-                                                                formatDate={(date) => new Date(date).toLocaleDateString()}
+                                                                formatDate={(date) => new Date(date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
                                                             />
                                                         </div>
                                                     )}

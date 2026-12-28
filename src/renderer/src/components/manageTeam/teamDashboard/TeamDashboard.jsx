@@ -437,7 +437,7 @@ const TeamDashboard = () => {
         dayEnd.setHours(23, 59, 59, 999);
 
         points.push({
-          label: dayStart.toLocaleDateString(), // Or format nicely
+          label: dayStart.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }), // Or format nicely
           date: dayStart.toISOString(),
           start: dayStart,
           end: dayEnd,

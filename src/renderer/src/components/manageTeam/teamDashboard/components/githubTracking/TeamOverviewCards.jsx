@@ -28,7 +28,7 @@ const TeamOverviewCards = ({ commits, teamMembers, onUserClick }) => {
     if (memberCommits.length > 0) {
       // Commits are sorted desc
       const date = new Date(memberCommits[0].commit.author.date);
-      lastCommitDate = `${date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} ${date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`;
+      lastCommitDate = `${date.toLocaleDateString("en-US", { day: '2-digit', month: "2-digit", year: 'numeric' })} ${date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`;
     }
 
     return { today, thisWeek, thisMonth, repos: repos.size, lastCommitDate };

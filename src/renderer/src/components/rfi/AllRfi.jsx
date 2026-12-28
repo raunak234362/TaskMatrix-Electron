@@ -231,9 +231,9 @@ const AllRFI = ({ rfiData, onUpdate }) => {
       header: 'Created On',
       cell: ({ row }) =>
         row.original.createdAt
-          ? new Date(row.original.createdAt).toLocaleDateString('en-IN', {
+          ? new Date(row.original.createdAt).toLocaleDateString("en-US", {
               day: '2-digit',
-              month: 'short',
+              month: "2-digit",
               year: 'numeric'
             })
           : '—'

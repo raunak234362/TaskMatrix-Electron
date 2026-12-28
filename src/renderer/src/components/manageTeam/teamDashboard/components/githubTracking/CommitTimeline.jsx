@@ -111,7 +111,7 @@ const CommitTimeline = ({ commits }) => {
     
     commits.forEach((c) => {
       const date = new Date(c.commit.author.date);
-      const dateStr = date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const dateStr = date.toLocaleDateString("en-US", { day: '2-digit', month: "2-digit", year: 'numeric' });
       
       if (!groups[dateStr]) groups[dateStr] = [];
       groups[dateStr].push(c);

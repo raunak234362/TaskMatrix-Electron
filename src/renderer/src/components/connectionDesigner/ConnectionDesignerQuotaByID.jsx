@@ -311,8 +311,8 @@ const ConnectionDesignerQuotaByID = ({ id, onClose }) => {
                             <Info label="Main Steel Price" value={quota.mainSteelPrice ? `$${quota.mainSteelPrice}` : "—"} />
                             <Info label="Misc Steel Price" value={quota.miscSteelPrice ? `$${quota.miscSteelPrice}` : "—"} />
 
-                            <Info label="Submissio Date" value={quota.approvalDate ? new Date(quota.approvalDate).toLocaleDateString() : "—"} />
-                            <Info label="Created On" value={quota.createdAt ? new Date(quota.createdAt).toLocaleDateString() : "—"} />
+                            <Info label="Submissio Date" value={quota.approvalDate ? new Date(quota.approvalDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—"} />
+                            <Info label="Created On" value={quota.createdAt ? new Date(quota.createdAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—"} />
                         </div>
 
                         {quota.files && quota.files.length > 0 && (

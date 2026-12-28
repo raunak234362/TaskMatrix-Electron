@@ -71,6 +71,8 @@ export const FAMILY_RELATION_OPTIONS = [
   { label: "Mother", value: "MOTHER" },
   { label: "Spouse", value: "SPOUSE" },
   { label: "Child", value: "CHILD" },
+  { label: "Son", value: "SON" },
+  { label: "Daughter", value: "DAUGHTER" },
 ];
 
 export const cleanObject = (obj) =>
@@ -114,9 +116,9 @@ const formatDate = (val) => {
   if (!val) return "—";
   const d = new Date(val);
   if (Number.isNaN(d.getTime())) return String(val).slice(0, 10);
-  return d.toLocaleDateString("en-GB", {
+  return d.toLocaleDateString("en-US", {
+    month: "2-digit",
     day: "2-digit",
-    month: "short",
     year: "numeric",
   });
 };
@@ -491,13 +493,14 @@ export const EmployeeOverviewSection = ({
   );
 };
 
-// ── 2. Qualifications & Probation Section ──────────────────────────────────────
+// ── 2. Qualifications and Probation Sections ───────────────────────────────────
 export const EmployeeQualificationsProbationSection = ({
   userId,
   profile,
   canEditSelfOrHr,
   isHrPrivileged,
   includeProbation = true,
+  includeQualifications = true,
   onInitializeProfile,
   onProfileMutated,
 }) => {
@@ -658,7 +661,7 @@ export const EmployeeQualificationsProbationSection = ({
   return (
     <div className="space-y-8">
       <SectionTitle
-        title={includeProbation ? "Qualifications & Probation History" : "Qualifications"}
+        title={includeQualifications ? "Qualifications" : "Probation History"}
         
       />
 
@@ -671,6 +674,7 @@ export const EmployeeQualificationsProbationSection = ({
       ) : (
         <>
           {/* Qualifications */}
+          {includeQualifications && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -899,6 +903,7 @@ export const EmployeeQualificationsProbationSection = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Probation History */}
           {includeProbation && (

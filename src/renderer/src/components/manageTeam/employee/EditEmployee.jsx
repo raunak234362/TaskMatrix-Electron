@@ -7,6 +7,7 @@ import Service from "../../../api/Service";
 import {
   Briefcase,
   Check,
+  Clock,
   GraduationCap,
   Loader2,
   ShieldCheck,
@@ -646,10 +647,11 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
                   <span>2. HR Profile</span>
                 </button>
                 {isHrPrivileged && [
-                  { key: "qualifications", label: "3. Qualifications & Probation", icon: GraduationCap },
-                  { key: "family", label: "4. Family Members", icon: Users },
-                  { key: "statutory", label: "5. Statutory & Documents", icon: ShieldCheck },
-                  { key: "bankSalary", label: "6. Bank & Salary", icon: Wallet },
+                  { key: "qualifications", label: "3. Qualifications", icon: GraduationCap },
+                  { key: "probation", label: "4. Probation", icon: Clock },
+                  { key: "family", label: "5. Family Members", icon: Users },
+                  { key: "statutory", label: "6. Statutory & Documents", icon: ShieldCheck },
+                  { key: "bankSalary", label: "7. Bank & Salary", icon: Wallet },
                 ].map(({ key, label, icon: TabIcon }) => (
                   <button
                     key={key}
@@ -1091,6 +1093,22 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
                   profile={employeeProfile}
                   canEditSelfOrHr={isHrPrivileged}
                   isHrPrivileged={isHrPrivileged}
+                  includeProbation={false}
+                  onInitializeProfile={() => setActiveTab("hrProfile")}
+                  onProfileMutated={() =>
+                    Service.GetEmployeeProfile(employeeData?.id)
+                      .then((res) => setEmployeeProfile(unwrapData(res)))
+                      .catch((err) => console.error("Failed to refresh HR profile:", err))
+                  }
+                />
+              )}
+              {isHrPrivileged && activeTab === "probation" && (
+                <EmployeeQualificationsProbationSection
+                  userId={employeeData?.id}
+                  profile={employeeProfile}
+                  canEditSelfOrHr={isHrPrivileged}
+                  isHrPrivileged={isHrPrivileged}
+                  includeQualifications={false}
                   onInitializeProfile={() => setActiveTab("hrProfile")}
                   onProfileMutated={() =>
                     Service.GetEmployeeProfile(employeeData?.id)

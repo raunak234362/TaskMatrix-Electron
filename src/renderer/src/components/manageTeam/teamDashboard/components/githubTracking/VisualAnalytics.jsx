@@ -49,13 +49,13 @@ const VisualAnalytics = ({ commits, teamMembers, repos, dateFilter }) => {
     
     // Pre-populate with 0s for every day in the range
     for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-      const dateStr = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      const dateStr = d.toLocaleDateString("en-US", { day: '2-digit', month: "2-digit" });
       dataMap[dateStr] = 0;
     }
 
     commits.forEach(c => {
       const d = new Date(c.commit.author.date);
-      const dateStr = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      const dateStr = d.toLocaleDateString("en-US", { day: '2-digit', month: "2-digit" });
       dataMap[dateStr] = (dataMap[dateStr] || 0) + 1;
     });
 

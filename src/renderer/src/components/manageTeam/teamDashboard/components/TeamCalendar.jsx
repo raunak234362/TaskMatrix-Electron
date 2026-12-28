@@ -423,9 +423,9 @@ const TeamCalendar = ({
               <div>
                 <h3 className="text-xl font-black text-black uppercase tracking-tight">
                   Tasks on{" "}
-                  {selectedDateModal.date.toLocaleDateString("default", {
-                    month: "long",
-                    day: "numeric",
+                  {selectedDateModal.date.toLocaleDateString("en-US", {
+                    month: "2-digit",
+                    day: "2-digit",
                     year: "numeric",
                   })}
                 </h3>
@@ -559,7 +559,7 @@ const TeamCalendar = ({
                               <div className="flex items-center gap-1.5 text-[12px] font-bold text-black/40 uppercase tracking-widest">
                                 <CalendarIcon size={10} />
                                 <span>
-                                  {new Date(task.start_date || new Date()).toLocaleDateString(undefined, { month: "short", day: "numeric" })} - {new Date(task.due_date || new Date()).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                                  {new Date(task.start_date || new Date()).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })} - {new Date(task.due_date || new Date()).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
                                 </span>
                               </div>
                             </div>

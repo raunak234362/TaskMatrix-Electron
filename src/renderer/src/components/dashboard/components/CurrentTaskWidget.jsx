@@ -59,7 +59,7 @@ const CurrentTaskWidget = ({ task, onTaskUpdate }) => {
         <div className="mt-4 pt-4 border-t border-gray-100 flex items-center gap-2 text-xs font-bold text-gray-500">
           <Calendar size={14} className="text-gray-400" />
           <span className="uppercase tracking-wider">
-            Due: {new Date(task.due_date || task.endDate).toLocaleDateString()}
+            Due: {new Date(task.due_date || task.endDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
           </span>
         </div>
       </div>

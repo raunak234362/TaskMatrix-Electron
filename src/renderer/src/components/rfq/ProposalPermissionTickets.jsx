@@ -235,7 +235,7 @@ const ProposalPermissionTickets = () => {
                       </td>
                       <td className="px-4 py-4 text-slate-600">
                         {ticket.createdAt || ticket.created_at
-                          ? new Date(ticket.createdAt || ticket.created_at).toLocaleDateString()
+                          ? new Date(ticket.createdAt || ticket.created_at).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
                           : '—'}
                       </td>
                       <td className="px-4 py-4">

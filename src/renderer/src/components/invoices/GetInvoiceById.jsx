@@ -189,9 +189,9 @@ const GetInvoiceById = ({
     const formatDateStr = (date) => {
       if (!date) return "—";
       return new Date(date).toLocaleDateString("en-US", {
+        month: "2-digit",
+        day: "2-digit",
         year: "numeric",
-        month: "long",
-        day: "numeric",
       });
     };
 
@@ -509,9 +509,9 @@ const GetInvoiceById = ({
   const formatDate = (date) => {
     if (!date) return "—";
     return new Date(date).toLocaleDateString("en-US", {
+      month: "2-digit",
+      day: "2-digit",
       year: "numeric",
-      month: "long",
-      day: "numeric",
     });
   };
 

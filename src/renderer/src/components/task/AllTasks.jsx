@@ -178,9 +178,9 @@ const AllTasks = () => {
 
   const formatDate = (date) =>
     date
-      ? new Date(date).toLocaleDateString('en-IN', {
+      ? new Date(date).toLocaleDateString("en-US", {
         day: '2-digit',
-        month: 'short',
+        month: "2-digit",
         year: 'numeric'
       })
       : '—'

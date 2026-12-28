@@ -38,7 +38,7 @@ const AllEstimation = ({ estimations, onRefresh }) => {
       enableColumnFilter: true,
       filterType: 'date',
       cell: ({ row }) =>
-        row.original.createdAt ? new Date(row.original.createdAt).toLocaleDateString() : '-'
+        row.original.createdAt ? new Date(row.original.createdAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : '-'
     },
     {
       accessorKey: 'estimateDate',
@@ -46,7 +46,7 @@ const AllEstimation = ({ estimations, onRefresh }) => {
       enableColumnFilter: true,
       filterType: 'date',
       cell: ({ row }) =>
-        row.original.estimateDate ? new Date(row.original.estimateDate).toLocaleDateString() : '-'
+        row.original.estimateDate ? new Date(row.original.estimateDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : '-'
     }
   ]
 

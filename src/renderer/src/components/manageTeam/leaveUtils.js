@@ -24,7 +24,7 @@ export const formatLeaveDate = (value) => {
   const date = new Date(value)
   return Number.isNaN(date.getTime())
     ? String(value)
-    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+    : date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })
 }
 
 export const getEmployeeName = (request) => {

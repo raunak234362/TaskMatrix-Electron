@@ -130,15 +130,15 @@ const WprHeader = ({
                   <tr>
                     <td className="w-1/6 p-2 border-r border-black text-center font-bold">Project Awarded</td>
                     <td className="w-1/6 p-2 border-r border-black bg-white font-normal">
-                      {project?.startDate ? new Date(project.startDate).toLocaleDateString() : "—"}
+                      {project?.startDate ? new Date(project.startDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—"}
                     </td>
                     <td className="w-1/6 p-2 border-r border-black text-center font-bold">Approval Date</td>
                     <td className="w-1/6 p-2 bg-white font-normal border-r border-black">
-                      {project?.approvalDate ? new Date(project.approvalDate).toLocaleDateString() : "—"}
+                      {project?.approvalDate ? new Date(project.approvalDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—"}
                     </td>
                     <td className="w-1/6 p-2 border-r border-black text-center font-bold">Fab Released Date</td>
                     <td className="w-1/6 p-2 bg-white font-normal">
-                      {project?.fabricationDate ? new Date(project.fabricationDate).toLocaleDateString() : "—"}
+                      {project?.fabricationDate ? new Date(project.fabricationDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—"}
                     </td>
                   </tr>
                 </tbody>

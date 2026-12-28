@@ -256,9 +256,9 @@ const TeamProjectReport = () => {
               )}
               {dateVal && (
                 <div className="text-[9px] font-bold text-gray-400 mt-1">
-                  {new Date(dateVal).toLocaleDateString("en-IN", {
+                  {new Date(dateVal).toLocaleDateString("en-US", {
                     day: "2-digit",
-                    month: "short",
+                    month: "2-digit",
                     year: "numeric"
                   })}
                 </div>
@@ -528,9 +528,9 @@ const TeamProjectReport = () => {
                         {dateVal && (
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3.5 h-3.5" />
-                            {new Date(dateVal).toLocaleDateString("en-IN", {
+                            {new Date(dateVal).toLocaleDateString("en-US", {
                               day: "2-digit",
-                              month: "short",
+                              month: "2-digit",
                               year: "numeric",
                             })}
                           </span>

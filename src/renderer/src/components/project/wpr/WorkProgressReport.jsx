@@ -183,7 +183,7 @@ const WorkProgressReport = ({
 
     while (currentMon <= endSun) {
       const currentSun = getSunday(currentMon);
-      const label = `Week ${weeks.length + 1} (${currentMon.toLocaleDateString("en-US", { month: "short", day: "numeric" })} - ${currentSun.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })})`;
+      const label = `Week ${weeks.length + 1} (${currentMon.toLocaleDateString("en-US", { month: "2-digit", day: "numeric" })} - ${currentSun.toLocaleDateString("en-US", { month: "2-digit", day: "numeric", year: "numeric" })})`;
 
       weeks.push({
         index: weeks.length + 1,
@@ -213,16 +213,16 @@ const WorkProgressReport = ({
       const current = projectWeeks.find(w => today >= w.start && today <= w.end);
       if (current) {
         setSelectedWeek(current.label);
-        setWeekEnding(current.end.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }));
+        setWeekEnding(current.end.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }));
       } else {
         setSelectedWeek("All");
         const sunday = getSunday(today);
-        setWeekEnding(sunday.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }));
+        setWeekEnding(sunday.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }));
       }
     } else if (selectedWeek === "All") {
       const d = new Date();
       const sunday = getSunday(d);
-      setWeekEnding(sunday.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }));
+      setWeekEnding(sunday.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }));
     }
   }, [projectWeeks]);
 
@@ -270,11 +270,11 @@ const WorkProgressReport = ({
     if (label === "All") {
       const d = new Date();
       const sunday = getSunday(d);
-      setWeekEnding(sunday.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }));
+      setWeekEnding(sunday.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }));
     } else {
       const wk = projectWeeks.find(w => w.label === label);
       if (wk) {
-        setWeekEnding(wk.end.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }));
+        setWeekEnding(wk.end.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }));
       }
     }
   };
@@ -424,10 +424,10 @@ const WorkProgressReport = ({
       return {
         id: r.id || r._id,
         rfiNo: r.subject || r.serialNo || `RFI #${index + 1}`,
-        sentDate: r.date ? new Date(r.date).toLocaleDateString("en-US") : "—",
+        sentDate: r.date ? new Date(r.date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—",
         customerResponse: customerRep ? (extractText(customerRep) || "(no text)") : "Waiting...",
         responseReceivedDate: customerRep
-          ? new Date(customerRep.createdAt || customerRep.date).toLocaleDateString("en-US")
+          ? new Date(customerRep.createdAt || customerRep.date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
           : "—",
         wbtResponse: wbtRep ? (extractText(wbtRep) || "Responded") : "—",
         status: statusLabel,
@@ -469,7 +469,7 @@ const WorkProgressReport = ({
       }));
 
       const linkedSubmittalIds = new Set();
-      const fmt = (d) => d ? new Date(d).toLocaleDateString("en-US") : "—";
+      const fmt = (d) => d ? new Date(d).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—";
       const toEntry = (sub) => ({ subject: sub.subject || sub.serialNo || "—", date: fmt(sub.date || sub.createdAt) });
       const cleanHtml = (str) => (typeof str === 'string' ? str : "").replace(/<[^>]+>/g, "").replace(/&nbsp;/gi, " ").trim();
 
@@ -977,7 +977,7 @@ const WorkProgressReport = ({
         title: cd.title || `Drawing #${index + 1}`,
         stage: cd.stage || "IFA",
         status: cd.status || "Pending",
-        createdAt: cd.createdAt ? new Date(cd.createdAt).toLocaleDateString("en-US") : "—"
+        createdAt: cd.createdAt ? new Date(cd.createdAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—"
       }));
       setRawCoordDrawings(formattedDrawings);
     }
@@ -1213,7 +1213,7 @@ const WorkProgressReport = ({
           const formData = new FormData();
           formData.append("projectId", projectId);
           formData.append("title", row.title);
-          formData.append("description", `Created from Weekly Progress Report on ${new Date().toLocaleDateString()}`);
+          formData.append("description", `Created from Weekly Progress Report on ${new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}`);
           formData.append("stage", row.stage || "IFA");
 
           const res = await Service.createCoordinationDrawing(formData, fabricatorName, projectName);
@@ -1257,8 +1257,8 @@ const WorkProgressReport = ({
   // Add new rows to table
   const addRow = (table) => {
     const defaultDate = activeWeekRange
-      ? activeWeekRange.start.toLocaleDateString("en-US")
-      : new Date().toLocaleDateString("en-US");
+      ? activeWeekRange.start.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
+      : new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" });
 
     const tempId = `temp-${Date.now()}`;
 
@@ -1372,8 +1372,8 @@ const WorkProgressReport = ({
           : activeWeekRange;
 
     const targetWeekEnding = targetRange?.end
-      ? targetRange.end.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
-      : weekEnding || getSunday(new Date()).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+      ? targetRange.end.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })
+      : weekEnding || getSunday(new Date()).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" });
 
     const rfiRowsForPdf = targetRange
       ? sortRfis(
@@ -1510,7 +1510,7 @@ const WorkProgressReport = ({
 
     const logoImg = await loadLogoImage();
     const upperText = (v) => String(v || "—").toLocaleUpperCase("en-US");
-    const fmtMetaDate = (d) => (d ? new Date(d).toLocaleDateString("en-US") : "—");
+    const fmtMetaDate = (d) => (d ? new Date(d).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—");
     const wbtPM = project?.manager ? `${project.manager.firstName || ""} ${project.manager.lastName || ""}`.trim() || "—" : "—";
 
     // ── Meta / Title-block Table ──────────────────────────────────────────────
@@ -2034,15 +2034,15 @@ const WorkProgressReport = ({
                     <tr>
                       <td className="w-1/6 p-2 border-r border-black text-center font-bold">Project Awarded</td>
                       <td className="w-1/6 p-2 border-r border-black bg-white font-normal">
-                        {project?.startDate ? new Date(project.startDate).toLocaleDateString() : "—"}
+                        {project?.startDate ? new Date(project.startDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—"}
                       </td>
                       <td className="w-1/6 p-2 border-r border-black text-center font-bold">Approval Date</td>
                       <td className="w-1/6 p-2 bg-white font-normal border-r border-black">
-                        {project?.approvalDate ? new Date(project.approvalDate).toLocaleDateString() : "—"}
+                        {project?.approvalDate ? new Date(project.approvalDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—"}
                       </td>
                       <td className="w-1/6 p-2 border-r border-black text-center font-bold">Fab Released Date</td>
                       <td className="w-1/6 p-2 bg-white font-normal">
-                        {project?.fabricationDate ? new Date(project.fabricationDate).toLocaleDateString() : "—"}
+                        {project?.fabricationDate ? new Date(project.fabricationDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "—"}
                       </td>
                     </tr>
                   </tbody>

@@ -48,7 +48,7 @@ const WireTransferDetails = ({ id }) => {
         <div>
           <p className="text-sm text-gray-500">Date</p>
           <p className="font-medium text-gray-800">
-            {data.date ? new Date(data.date).toLocaleDateString() : "N/A"}
+            {data.date ? new Date(data.date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "N/A"}
           </p>
         </div>
         <div>

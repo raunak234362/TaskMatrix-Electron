@@ -212,8 +212,8 @@ const WprDeliveryLogsModal = ({ isOpen, onClose, projectId, fabricatorId }) => {
 
                   const weekEnding = item.weekEnding
                     ? new Date(item.weekEnding).toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
+                        month: "2-digit",
+                        day: "2-digit",
                         year: "numeric"
                       })
                     : item.weekLabel || "—";

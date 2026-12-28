@@ -383,10 +383,9 @@ const ResponseModal = ({
 
     const now = new Date();
     const formattedFullDate = now.toLocaleDateString("en-US", {
-      weekday: "long",
+      month: "2-digit",
+      day: "2-digit",
       year: "numeric",
-      month: "long",
-      day: "numeric",
     });
     const shortDate = now.toLocaleDateString("en-US", {
       month: "2-digit",

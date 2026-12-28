@@ -347,7 +347,7 @@ const GetVendorByID = ({ id, onClose, onDeleted }) => {
                 <div className="flex items-center flex-wrap gap-4 mt-1.5">
                   <span className="flex items-center gap-1.5 text-[10px] font-bold text-gray-400 uppercase tracking-widest">
                     <Calendar size={11} className="text-green-500" />
-                    SINCE {new Date(vendor.createdAt).toLocaleDateString()}
+                    SINCE {new Date(vendor.createdAt).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
                   </span>
                   {vendor.location && (
                     <span className="flex items-center gap-1.5 text-[10px] font-bold text-gray-400 uppercase tracking-widest">

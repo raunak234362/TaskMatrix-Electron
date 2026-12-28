@@ -332,8 +332,8 @@ const TaskRow = ({ task }) => {
             {task.created_on && (
               <span className="inline-flex items-center gap-1 text-sm text-black font-bold uppercase">
                 <CalendarDays className="w-3 h-3 text-black" />
-                {new Date(task.created_on).toLocaleDateString("en-GB", {
-                  day: "2-digit", month: "short", year: "numeric",
+                {new Date(task.created_on).toLocaleDateString("en-US", {
+                  day: "2-digit", month: "2-digit", year: "numeric",
                 })}
               </span>
             )}
@@ -398,16 +398,16 @@ const TaskRow = ({ task }) => {
             {task.due_date && (
               <DetailCell
                 label="Due Date"
-                value={new Date(task.due_date).toLocaleDateString("en-GB", {
-                  day: "2-digit", month: "short", year: "numeric",
+                value={new Date(task.due_date).toLocaleDateString("en-US", {
+                  day: "2-digit", month: "2-digit", year: "numeric",
                 })}
               />
             )}
             {task.updatedAt && (
               <DetailCell
                 label="Last Updated"
-                value={new Date(task.updatedAt).toLocaleDateString("en-GB", {
-                  day: "2-digit", month: "short", year: "numeric",
+                value={new Date(task.updatedAt).toLocaleDateString("en-US", {
+                  day: "2-digit", month: "2-digit", year: "numeric",
                 })}
               />
             )}
@@ -1147,7 +1147,8 @@ const GetEmployeeByID = ({ id, onClose }) => {
 
   const sidebarTabs = [
     { key: "overview", label: "Overview & Profile", icon: UserCheck, visible: true },
-    { key: "qualifications", label: "Qualifications & Probation", icon: GraduationCap, visible: showHrSubTabs },
+    { key: "qualifications", label: "Qualifications", icon: GraduationCap, visible: showHrSubTabs },
+    { key: "probation", label: "Probation", icon: Clock, visible: showHrSubTabs },
     { key: "family", label: "Family Members", icon: Users, visible: showHrSubTabs },
     { key: "statutory", label: "Statutory & Docs", icon: CreditCard, visible: showHrSubTabs },
     { key: "bankSalary", label: "Bank & Salary", icon: Landmark, visible: showHrSubTabs },
@@ -1266,6 +1267,21 @@ const GetEmployeeByID = ({ id, onClose }) => {
                   profile={hrProfile}
                   canEditSelfOrHr={canEditSelfOrHr}
                   isHrPrivileged={isHrOrAdmin}
+                  includeProbation={false}
+                  onInitializeProfile={
+                    isHrOrAdmin ? () => handleModel(employee, "hrProfile") : undefined
+                  }
+                  onProfileMutated={fetchEmployee}
+                />
+              )}
+
+              {activeTab === "probation" && showHrSubTabs && (
+                <EmployeeQualificationsProbationSection
+                  userId={id}
+                  profile={hrProfile}
+                  canEditSelfOrHr={canEditSelfOrHr}
+                  isHrPrivileged={isHrOrAdmin}
+                  includeQualifications={false}
                   onInitializeProfile={
                     isHrOrAdmin ? () => handleModel(employee, "hrProfile") : undefined
                   }
@@ -1734,7 +1750,7 @@ const GetEmployeeByID = ({ id, onClose }) => {
                                     </td>
                                     <td className="px-4 py-3">
                                       <span className="text-xs text-black/80 font-semibold whitespace-nowrap">
-                                        {task.created_on ? new Date(task.created_on).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : (task.createdAt ? new Date(task.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—")}
+                                        {task.created_on ? new Date(task.created_on).toLocaleDateString("en-US", { day: "2-digit", month: "2-digit", year: "numeric" }) : (task.createdAt ? new Date(task.createdAt).toLocaleDateString("en-US", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—")}
                                       </span>
                                     </td>
                                     <td className="px-4 py-3">
@@ -2039,9 +2055,9 @@ const EmployeeTaskDrawer = ({ taskId, onClose }) => {
                 { label: "Stage", value: t.Stage || "—" },
                 { label: "Priority", value: t.priority != null ? `P${t.priority}` : "—" },
                 { label: "Completion", value: COMPLETION_LABEL?.[t.LineItemCompletion] || t.LineItemCompletion || "—" },
-                { label: "Created", value: t.created_on ? new Date(t.created_on).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—" },
+                { label: "Created", value: t.created_on ? new Date(t.created_on).toLocaleDateString("en-US", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—" },
                 { label: "Created By", value: t.credatedByUser ? `${t.credatedByUser.firstName || ""} ${t.credatedByUser.lastName || ""}`.trim() : "—" },
-                { label: "Due Date", value: t.due_date ? new Date(t.due_date).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—" },
+                { label: "Due Date", value: t.due_date ? new Date(t.due_date).toLocaleDateString("en-US", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—" },
                 { label: "Manager", value: t.project?.manager ? `${t.project.manager.firstName || ""} ${t.project.manager.lastName || ""}`.trim() || "—" : "—" },
               ].filter(r => r.value && r.value !== "—").map(({ label, value }) => (
                 <div key={label} className="flex justify-between items-center px-4 py-2.5">

@@ -1150,7 +1150,7 @@ export default function MeasDashboard({ projectId, tasks = [], view, setView }) 
                                                                 <div className="col-span-2">
                                                                     <p className="font-normal text-black truncate">{t.name || "—"}</p>
                                                                     <p className="text-xs text-black/60 uppercase mt-0.5">
-                                                                        {t.wbsType || "Task"} {t.created_on ? ` • ${new Date(t.created_on).toLocaleDateString()}` : ""}
+                                                                        {t.wbsType || "Task"} {t.created_on ? ` • ${new Date(t.created_on).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}` : ""}
                                                                     </p>
                                                                 </div>
                                                                 <div className="text-right">{allocated.toFixed(2)}h</div>

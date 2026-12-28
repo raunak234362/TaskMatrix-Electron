@@ -23,7 +23,7 @@ const UnreadCommentsWidget = ({ unreadComments = [], onTaskClick }) => {
       accessorKey: 'created_on',
       cell: ({ row }) => (
         <span className="text-sm font-semibold text-black uppercase tracking-normal">
-          {row.original.created_on ? new Date(row.original.created_on).toLocaleDateString() : ''}
+          {row.original.created_on ? new Date(row.original.created_on).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : ''}
         </span>
       ),
     },

@@ -51,7 +51,7 @@ const getDateSuggestions = () => {
     return {
       value: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`,
       label: ["Today", "Tomorrow", "Day after tomorrow"][offset],
-      dateLabel: date.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      dateLabel: date.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }),
     };
   });
 };

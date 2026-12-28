@@ -778,7 +778,7 @@ const GetMilestoneByID = ({ row, close, onUpdate }) => {
                             <div className="flex items-center gap-1">
                               <Calendar className="w-3 h-3 text-gray-400" />
                               <span className="text-[10px] text-gray-500 font-semibold">
-                                {new Date(task.due_date).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
+                                {new Date(task.due_date).toLocaleDateString("en-US", { day: "2-digit", month: "2-digit", year: "numeric" })}
                               </span>
                             </div>
                           )}

@@ -60,10 +60,10 @@ const WprWeeksTable = ({
                     {isCurrent && <span className="px-2 py-0.5 bg-green-200 text-green-800 text-[10px] rounded-full uppercase tracking-wider">Current</span>}
                   </td>
                   <td className="p-4 border-r border-black/10 font-medium text-black">
-                    {w.start.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                    {w.start.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
                   </td>
                   <td className="p-4 border-r border-black/10 font-medium text-black">
-                    {w.end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                    {w.end.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
                   </td>
                   <td className="p-4 text-center">
                     <div className="flex items-center justify-center gap-2">

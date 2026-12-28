@@ -27,7 +27,7 @@ const PendingInvoiceList = ({ invoices }) => {
       header: "Issued Date",
       cell: ({ row }) => {
         const date = row.getValue("invoiceDate");
-        return date ? new Date(date).toLocaleDateString() : "N/A";
+        return date ? new Date(date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : "N/A";
       },
     },
     {
@@ -42,7 +42,7 @@ const PendingInvoiceList = ({ invoices }) => {
           <span
             className={isOverdue ? "text-red-500 font-medium" : "text-gray-600"}
           >
-            {new Date(date).toLocaleDateString()}
+            {new Date(date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}
           </span>
         );
       },

@@ -1127,8 +1127,8 @@ const UpcomingSubmittals = ({
                             <span className="text-[10px] font-medium text-gray-400 mt-0.5">
                               Due:{" "}
                               {new Date(invoice.dueDate).toLocaleDateString("en-US", {
-                                month: "short",
-                                day: "numeric",
+                                month: "2-digit",
+                                day: "2-digit",
                                 year: "numeric",
                               })}
                             </span>

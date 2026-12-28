@@ -77,13 +77,13 @@ const DateFilter = ({ dateFilter: propDateFilter, filter, setDateFilter: propSet
                     : dateFilter.type === "month"
                         ? `${months[dateFilter.month]} ${dateFilter.year}`
                         : dateFilter.type === "week"
-                            ? `Week of ${dateFilter.weekStart ? new Date(dateFilter.weekStart).toLocaleDateString() : ''}`
+                            ? `Week of ${dateFilter.weekStart ? new Date(dateFilter.weekStart).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : ''}`
                             : dateFilter.type === "range"
                                 ? `${months[dateFilter.startMonth]} - ${months[dateFilter.endMonth]} ${dateFilter.year}`
                                 : dateFilter.type === "dateRange"
-                                    ? `${dateFilter.startDate ? new Date(dateFilter.startDate).toLocaleDateString() : ''} - ${dateFilter.endDate ? new Date(dateFilter.endDate).toLocaleDateString() : ''}`
+                                    ? `${dateFilter.startDate ? new Date(dateFilter.startDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : ''} - ${dateFilter.endDate ? new Date(dateFilter.endDate).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : ''}`
                                     : dateFilter.type === "specificDate"
-                                        ? `${dateFilter.date ? new Date(dateFilter.date).toLocaleDateString() : ''}`
+                                        ? `${dateFilter.date ? new Date(dateFilter.date).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }) : ''}`
                                         : `Year ${dateFilter.year || currentYear}`}
                 <ChevronDown size={14} />
             </button>

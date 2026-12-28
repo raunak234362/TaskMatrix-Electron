@@ -404,8 +404,8 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
       cell: ({ row }) => (
         <span className="text-sm font-bold text-gray-600">
           {row.original.createdAt
-            ? new Date(row.original.createdAt).toLocaleDateString('en-IN', {
-                month: 'short',
+            ? new Date(row.original.createdAt).toLocaleDateString("en-US", {
+                month: "2-digit",
                 day: '2-digit',
                 year: 'numeric'
               })
@@ -428,8 +428,8 @@ const AllRFQ = ({ newRfqId, onRfqOpened }) => {
       cell: ({ row }) => (
         <span className="text-sm font-bold text-gray-600">
           {row.original.estimationDate
-            ? new Date(row.original.estimationDate).toLocaleDateString('en-IN', {
-                month: 'short',
+            ? new Date(row.original.estimationDate).toLocaleDateString("en-US", {
+                month: "2-digit",
                 day: '2-digit',
                 year: 'numeric'
               })

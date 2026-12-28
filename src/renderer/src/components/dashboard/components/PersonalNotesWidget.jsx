@@ -5,9 +5,9 @@ import DataTable from '../../ui/table'
 
 const PersonalNotesWidget = ({ projectNotes = [] }) => {
   const formatDate = (date) => {
-    return new Date(date).toLocaleDateString('en-IN', {
+    return new Date(date).toLocaleDateString("en-US", {
       day: '2-digit',
-      month: 'short',
+      month: "2-digit",
       year: 'numeric'
     })
   }

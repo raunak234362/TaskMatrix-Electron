@@ -166,7 +166,7 @@ const DashboardTeamCalendar = () => {
           <div className="mt-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
             <div className="mb-4">
               <h4 className="text-sm font-bold uppercase tracking-wide text-slate-900">Team Workload</h4>
-              <p className="mt-1 text-xs text-slate-500">Assignment status for today · {new Date().toLocaleDateString()}</p>
+              <p className="mt-1 text-xs text-slate-500">Assignment status for today · {new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" })}</p>
             </div>
             <WorkloadAlerts memberStats={workloadMembers} />
           </div>
