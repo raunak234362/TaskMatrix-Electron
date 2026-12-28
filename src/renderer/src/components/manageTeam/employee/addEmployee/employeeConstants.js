@@ -30,10 +30,10 @@ export const SECTIONS = [
   },
   {
     key: "qualifications",
-    label: "3. Qualification & Probation",
-    title: "Step 3: Qualifications & Probation",
-    subtitle: "Add one or more academic qualifications and optionally record a probation event.",
-    apiHint: "POST /qualifications & /probation",
+    label: "3. Qualifications",
+    title: "Step 3: Qualifications",
+    subtitle: "Add one or more academic qualifications.",
+    apiHint: "POST /qualifications",
     icon: GraduationCap,
   },
   {

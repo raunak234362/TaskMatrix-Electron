@@ -1215,12 +1215,12 @@ export const EmployeeFamilySection = ({
               </select>
             </div>
             <div>
-              <label className={labelClass}>Full Name *</label>
+              <label className={labelClass}>Full Name (As per Aadhaar Card) *</label>
               <input
                 type="text"
                 value={form.fullName}
                 onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                placeholder="Enter full name"
+                placeholder="Enter name as shown on Aadhaar Card"
                 className={inputClass}
               />
             </div>
@@ -1252,7 +1252,7 @@ export const EmployeeFamilySection = ({
                 onChange={(e) => setForm({ ...form, isDependent: e.target.checked })}
                 className="accent-green-600"
               />
-              Dependent Member
+              Is this family member financially dependent on the employee?
             </label>
             <div className="flex gap-2">
               <button
@@ -2008,6 +2008,10 @@ export const EmployeeBankSalarySection = ({
 
   const handleCreateSalary = async (e) => {
     e.preventDefault();
+    if (!salaryForm.revisionNotes.trim()) {
+      toast.error("Revision notes are required for a salary change");
+      return;
+    }
     const payload = cleanObject({
       fixedCtcMonthly: salaryForm.fixedCtcMonthly !== "" ? Number(salaryForm.fixedCtcMonthly) : undefined,
       fixedGrossMonthly:
@@ -2276,6 +2280,11 @@ export const EmployeeBankSalarySection = ({
                       }
                       className={inputClass}
                     />
+                    <p className="mt-1 text-xs font-semibold text-gray-600">
+                      Annual CTC: {salaryForm.fixedCtcMonthly
+                        ? formatMoney(Number(salaryForm.fixedCtcMonthly) * 12, salaryForm.currency)
+                        : "—"}
+                    </p>
                   </div>
                   <div>
                     <label className={labelClass}>Fixed Gross (Monthly) *</label>
@@ -2328,14 +2337,15 @@ export const EmployeeBankSalarySection = ({
                     />
                   </div>
                   <div>
-                    <label className={labelClass}>Revision Notes</label>
+                    <label className={labelClass}>Revision Notes *</label>
                     <input
                       type="text"
+                      required
                       value={salaryForm.revisionNotes}
                       onChange={(e) =>
                         setSalaryForm({ ...salaryForm, revisionNotes: e.target.value })
                       }
-                      placeholder="Annual appraisal"
+                      placeholder="Reason for salary revision"
                       className={inputClass}
                     />
                   </div>
@@ -2367,6 +2377,9 @@ export const EmployeeBankSalarySection = ({
                   </span>
                   <p className="text-xl font-bold text-black mt-1">
                     {formatMoney(currentSalary.fixedCtcMonthly, currentSalary.currency)}
+                  </p>
+                  <p className="text-xs text-gray-600 mt-1">
+                    Annual CTC: {formatMoney(Number(currentSalary.fixedCtcMonthly || 0) * 12, currentSalary.currency)}
                   </p>
                 </div>
                 <div className="p-4 bg-[#f4faf0] border border-gray-200 border-l-4 border-l-green-600">

@@ -111,12 +111,12 @@ const StepFamilyMembers = ({
             </select>
           </div>
           <div>
-            <label className={labelClass}>Full Name *</label>
+            <label className={labelClass}>Full Name (As per Aadhaar Card) *</label>
             <input
               type="text"
               value={familyForm.fullName}
               onChange={(e) => setFamilyForm({ ...familyForm, fullName: e.target.value })}
-              placeholder="Enter full name"
+              placeholder="Enter name as shown on Aadhaar Card"
               className={inputClass}
             />
           </div>
@@ -148,7 +148,7 @@ const StepFamilyMembers = ({
               onChange={(e) => setFamilyForm({ ...familyForm, isDependent: e.target.checked })}
               className="accent-green-600"
             />
-            Dependent Member
+            Is this family member financially dependent on the employee?
           </label>
           <button
             type="submit"

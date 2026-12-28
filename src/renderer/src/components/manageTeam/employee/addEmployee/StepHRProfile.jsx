@@ -31,6 +31,48 @@ const StepHRProfile = ({
   const [sameAsCurrentAddress, setSameAsCurrentAddress] = useState(false);
   const currentAddress = watch("currentAddress");
   const accountEmail = watch("email");
+  const username = watch("username");
+  const experienceType = watch("experienceType");
+  const dateOfJoining = watch("dateOfJoining");
+  const probationMonths = watch("probationMonths");
+  const agreementStartDate = watch("agreementStartDate");
+  const agreementTermYears = watch("agreementTermYears");
+
+  const addMonths = (dateValue, months) => {
+    if (!dateValue || !Number.isFinite(Number(months))) return "";
+    const [year, month, day] = dateValue.split("-").map(Number);
+    if (!year || !month || !day) return "";
+    const result = new Date(year, month - 1 + Number(months), 1);
+    const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+    result.setDate(Math.min(day, lastDay));
+    return `${result.getFullYear()}-${String(result.getMonth() + 1).padStart(2, "0")}-${String(result.getDate()).padStart(2, "0")}`;
+  };
+
+  useEffect(() => {
+    if (username) setValue("employeeCode", String(username).trim().toUpperCase());
+  }, [username, setValue]);
+
+  useEffect(() => {
+    if (dateOfJoining && probationMonths !== "" && probationMonths !== undefined) {
+      setValue("dateOfConfirmation", addMonths(dateOfJoining, probationMonths), { shouldDirty: true });
+    } else {
+      setValue("dateOfConfirmation", "", { shouldDirty: true });
+    }
+  }, [dateOfJoining, probationMonths, setValue]);
+
+  useEffect(() => {
+    if (experienceType === "FRESHER") {
+      setValue("totalExperienceMonths", "", { shouldDirty: true });
+    }
+  }, [experienceType, setValue]);
+
+  useEffect(() => {
+    if (agreementStartDate && agreementTermYears) {
+      setValue("agreementEndDate", addMonths(agreementStartDate, Number(agreementTermYears) * 12), { shouldDirty: true });
+    } else {
+      setValue("agreementEndDate", "", { shouldDirty: true });
+    }
+  }, [agreementStartDate, agreementTermYears, setValue]);
 
   useEffect(() => {
     if (sameAsCurrentAddress) {
@@ -77,8 +119,6 @@ const StepHRProfile = ({
       agreementStartDate: data.agreementStartDate,
       agreementEndDate: data.agreementEndDate,
       workingLocation: data.workingLocation?.trim(),
-      dateOfExit: data.dateOfExit,
-      exitReason: data.exitReason?.trim(),
       officialEmail: data.officialEmail?.trim() || data.email?.trim(),
       personalEmail: data.personalEmail?.trim(),
       emergencyContact: data.emergencyContact?.trim(),
@@ -106,6 +146,7 @@ const StepHRProfile = ({
           labelClassName="uppercase tracking-wider text-xs"
           type="text"
           {...register("employeeCode")}
+          readOnly
           placeholder="WBT-0042"
           className={`${inputClass} uppercase`}
         />
@@ -199,12 +240,14 @@ const StepHRProfile = ({
           />
         </div>
 
-        <TotalExperienceField
-          value={watch("totalExperienceMonths")}
-          onChange={(val) => setValue("totalExperienceMonths", val, { shouldDirty: true })}
-          inputClassName={inputClass}
-          labelClassName={labelClass}
-        />
+        {experienceType !== "FRESHER" && (
+          <TotalExperienceField
+            value={watch("totalExperienceMonths")}
+            onChange={(val) => setValue("totalExperienceMonths", val, { shouldDirty: true })}
+            inputClassName={inputClass}
+            labelClassName={labelClass}
+          />
+        )}
 
         <Input
           label="Probation Period (Months)"
@@ -233,11 +276,24 @@ const StepHRProfile = ({
           className={inputClass}
         />
 
+        <div>
+          <label className={labelClass}>Agreement Term (Years)</label>
+          <Select
+            options={[1, 2, 3, 4, 5].map((years) => ({ label: `${years} ${years === 1 ? "Year" : "Years"}`, value: String(years) }))}
+            value={watch("agreementTermYears")}
+            onChange={(_, value) => setValue("agreementTermYears", value, { shouldDirty: true })}
+            placeholder="Select years..."
+            showSearch={false}
+            className={selectClass}
+          />
+        </div>
+
         <Input
           label="Agreement End Date"
           labelClassName="uppercase tracking-wider text-xs"
           type="date"
           {...register("agreementEndDate")}
+          readOnly
           className={inputClass}
         />
 
@@ -259,22 +315,6 @@ const StepHRProfile = ({
           className={inputClass}
         />
 
-        <Input
-          label="Date of Exit"
-          labelClassName="uppercase tracking-wider text-xs"
-          type="date"
-          {...register("dateOfExit")}
-          className={inputClass}
-        />
-
-        <Input
-          label="Exit Reason"
-          labelClassName="uppercase tracking-wider text-xs"
-          type="text"
-          {...register("exitReason")}
-          placeholder="Optional"
-          className={inputClass}
-        />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 border-t border-gray-100">

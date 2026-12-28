@@ -4,7 +4,17 @@ import { useForm } from "react-hook-form";
 import { toast } from "react-toastify";
 import { addMonths } from "date-fns";
 import Service from "../../../api/Service";
-import { Briefcase, Check, Loader2, Trash2, UserCheck } from "lucide-react";
+import {
+  Briefcase,
+  Check,
+  GraduationCap,
+  Loader2,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  Users,
+  Wallet,
+} from "lucide-react";
 import Input from "../../fields/input";
 import Select from "../../fields/Select";
 import Toggle from "../../fields/Toggle";
@@ -12,6 +22,10 @@ import { useDispatch, useSelector } from "react-redux";
 import { updateStaffData, setUserData } from "../../../store/userSlice";
 import {
   cleanObject,
+  EmployeeBankSalarySection,
+  EmployeeFamilySection,
+  EmployeeQualificationsProbationSection,
+  EmployeeStatutoryDocumentsSection,
   HR_PRIVILEGED_ROLES,
   TotalExperienceField,
   unwrapData,
@@ -48,6 +62,16 @@ const EXPERIENCE_TYPE_OPTIONS = [
   { label: "Fresher", value: "FRESHER" },
 ];
 
+const addMonthsToInputDate = (dateValue, months) => {
+  if (!dateValue || !Number.isFinite(Number(months))) return "";
+  const [year, month, day] = dateValue.split("-").map(Number);
+  if (!year || !month || !day) return "";
+  const result = new Date(year, month - 1 + Number(months), 1);
+  const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+  result.setDate(Math.min(day, lastDay));
+  return `${result.getFullYear()}-${String(result.getMonth() + 1).padStart(2, "0")}-${String(result.getDate()).padStart(2, "0")}`;
+};
+
 const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess }) => {
   const dispatch = useDispatch();
   const currentUser = useSelector((state) => state.userInfo.userDetail);
@@ -58,6 +82,7 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
   const [error, setError] = useState(null);
   const [employeeCreatedAt, setEmployeeCreatedAt] = useState(employeeData?.createdAt);
   const [hasExistingProfile, setHasExistingProfile] = useState(false);
+  const [employeeProfile, setEmployeeProfile] = useState(null);
   const [sameAsCurrentAddress, setSameAsCurrentAddress] = useState(false);
 
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
@@ -79,6 +104,38 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
 
   const watchedCurrentAddress = watch("currentAddress");
   const watchedEmail = watch("email");
+  const watchedUsername = watch("username");
+  const watchedExperienceType = watch("experienceType");
+  const watchedDateOfJoining = watch("dateOfJoining");
+  const watchedProbationMonths = watch("probationMonths");
+  const watchedAgreementStartDate = watch("agreementStartDate");
+  const [agreementTermYears, setAgreementTermYears] = useState("");
+
+  useEffect(() => {
+    if (watchedUsername) {
+      setValue("employeeCode", String(watchedUsername).trim().toUpperCase(), {
+        shouldDirty: Boolean(dirtyFields.username),
+      });
+    }
+  }, [watchedUsername, dirtyFields.username, setValue]);
+
+  useEffect(() => {
+    if (watchedExperienceType === "FRESHER") {
+      setValue("totalExperienceMonths", "", { shouldDirty: true });
+    }
+  }, [watchedExperienceType, setValue]);
+
+  useEffect(() => {
+    if (watchedDateOfJoining && watchedProbationMonths !== "" && watchedProbationMonths !== undefined) {
+      setValue("dateOfConfirmation", addMonthsToInputDate(watchedDateOfJoining, watchedProbationMonths), { shouldDirty: true });
+    }
+  }, [watchedDateOfJoining, watchedProbationMonths, setValue]);
+
+  useEffect(() => {
+    if (watchedAgreementStartDate && agreementTermYears) {
+      setValue("agreementEndDate", addMonthsToInputDate(watchedAgreementStartDate, Number(agreementTermYears) * 12), { shouldDirty: true });
+    }
+  }, [watchedAgreementStartDate, agreementTermYears, setValue]);
   useEffect(() => {
     if (sameAsCurrentAddress) {
       setValue("permanentAddress", watchedCurrentAddress || "", { shouldDirty: true });
@@ -143,6 +200,7 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
   const rawRole = sessionStorage.getItem("userRole") || currentUser?.role || "";
   const currentUserRole = String(rawRole).toUpperCase().trim().replace(/[\s-]+/g, "_");
   const isHrPrivileged = HR_PRIVILEGED_ROLES.includes(currentUserRole);
+  const isMainFormTab = activeTab === "account" || activeTab === "hrProfile";
 
   const createdAtDate = employeeCreatedAt ? new Date(employeeCreatedAt) : null;
   const hasRecentCreatedAt =
@@ -202,7 +260,14 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
         });
 
         const hrProfile = unwrapData(profileRes);
+        setEmployeeProfile(hrProfile || null);
         if (hrProfile && typeof hrProfile === "object") {
+          if (hrProfile.agreementStartDate && hrProfile.agreementEndDate) {
+            const start = new Date(String(hrProfile.agreementStartDate).slice(0, 10) + "T12:00:00");
+            const end = new Date(String(hrProfile.agreementEndDate).slice(0, 10) + "T12:00:00");
+            const years = end.getFullYear() - start.getFullYear();
+            if (years >= 1 && years <= 5) setAgreementTermYears(String(years));
+          }
           setHasExistingProfile(true);
           [
             "employeeCode",
@@ -580,11 +645,30 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
                   />
                   <span>2. HR Profile</span>
                 </button>
+                {isHrPrivileged && [
+                  { key: "qualifications", label: "3. Qualifications & Probation", icon: GraduationCap },
+                  { key: "family", label: "4. Family Members", icon: Users },
+                  { key: "statutory", label: "5. Statutory & Documents", icon: ShieldCheck },
+                  { key: "bankSalary", label: "6. Bank & Salary", icon: Wallet },
+                ].map(({ key, label, icon: TabIcon }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setActiveTab(key)}
+                    className={`flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-left cursor-pointer shrink-0 transition-all ${
+                      activeTab === key
+                        ? "bg-green-50 text-green-700 font-bold border-b-4 lg:border-b-0 lg:border-l-4 border-green-600 pl-3"
+                        : "text-black hover:bg-gray-50 border-b-4 lg:border-b-0 lg:border-l-4 border-transparent"
+                    }`}
+                  >
+                    <TabIcon className={`w-4 h-4 shrink-0 ${activeTab === key ? "text-green-600" : "text-black"}`} />
+                    <span>{label}</span>
+                  </button>
+                ))}
               </div>
             )}
 
-            <form
-              onSubmit={handleSubmit(onSubmit)}
+            <div
               className="flex-1 min-w-0 bg-white border border-gray-200 p-6 space-y-6 w-full"
             >
               {activeTab === "account" && (
@@ -786,6 +870,7 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
                         label="Employee Code"
                         labelClassName="uppercase tracking-wider text-xs"
                         {...register("employeeCode")}
+                        readOnly
                         placeholder="WBT-0042"
                         className={`${inputClass} uppercase`}
                       />
@@ -847,14 +932,16 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
                       />
                     </div>
 
-                    <TotalExperienceField
-                      value={watch("totalExperienceMonths")}
-                      onChange={(val) =>
-                        setValue("totalExperienceMonths", val, { shouldDirty: true })
-                      }
-                      inputClassName={inputClass}
-                      labelClassName={labelClass}
-                    />
+                    {watchedExperienceType !== "FRESHER" && (
+                      <TotalExperienceField
+                        value={watch("totalExperienceMonths")}
+                        onChange={(val) =>
+                          setValue("totalExperienceMonths", val, { shouldDirty: true })
+                        }
+                        inputClassName={inputClass}
+                        labelClassName={labelClass}
+                      />
+                    )}
 
                     <Input
                       label="Working Location"
@@ -904,6 +991,7 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
                           labelClassName="uppercase tracking-wider text-xs"
                           type="date"
                           {...register("dateOfConfirmation")}
+                          readOnly
                           className={inputClass}
                         />
                         <Input
@@ -922,11 +1010,27 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
                           {...register("agreementStartDate")}
                           className={inputClass}
                         />
+                        <div>
+                          <label className={labelClass}>Agreement Term (Years)</label>
+                          <select
+                            value={agreementTermYears}
+                            onChange={(e) => setAgreementTermYears(e.target.value)}
+                            className={inputClass}
+                          >
+                            <option value="">Select years...</option>
+                            {[1, 2, 3, 4, 5].map((years) => (
+                              <option key={years} value={String(years)}>
+                                {years} {years === 1 ? "Year" : "Years"}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                         <Input
                           label="Agreement End Date"
                           labelClassName="uppercase tracking-wider text-xs"
                           type="date"
                           {...register("agreementEndDate")}
+                          readOnly
                           className={inputClass}
                         />
                         <Input
@@ -981,7 +1085,46 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
                   </div>
                 </div>
               )}
-            </form>
+              {isHrPrivileged && activeTab === "qualifications" && (
+                <EmployeeQualificationsProbationSection
+                  userId={employeeData?.id}
+                  profile={employeeProfile}
+                  canEditSelfOrHr={isHrPrivileged}
+                  isHrPrivileged={isHrPrivileged}
+                  onInitializeProfile={() => setActiveTab("hrProfile")}
+                  onProfileMutated={() =>
+                    Service.GetEmployeeProfile(employeeData?.id)
+                      .then((res) => setEmployeeProfile(unwrapData(res)))
+                      .catch((err) => console.error("Failed to refresh HR profile:", err))
+                  }
+                />
+              )}
+              {isHrPrivileged && activeTab === "family" && (
+                <EmployeeFamilySection
+                  userId={employeeData?.id}
+                  profile={employeeProfile}
+                  canEditSelfOrHr={isHrPrivileged}
+                  onInitializeProfile={() => setActiveTab("hrProfile")}
+                />
+              )}
+              {isHrPrivileged && activeTab === "statutory" && (
+                <EmployeeStatutoryDocumentsSection
+                  userId={employeeData?.id}
+                  profile={employeeProfile}
+                  canEditSelfOrHr={isHrPrivileged}
+                  onInitializeProfile={() => setActiveTab("hrProfile")}
+                />
+              )}
+              {isHrPrivileged && activeTab === "bankSalary" && (
+                <EmployeeBankSalarySection
+                  userId={employeeData?.id}
+                  profile={employeeProfile}
+                  canEditSelfOrHr={isHrPrivileged}
+                  isHrPrivileged={isHrPrivileged}
+                  onInitializeProfile={() => setActiveTab("hrProfile")}
+                />
+              )}
+            </div>
           </div>
         </div>
 
@@ -1013,32 +1156,34 @@ const EditEmployee = ({ employeeData, initialTab = "account", onClose, onSuccess
               </button>
             </div>
           )}
-          <button
-            type="submit"
-            onClick={handleSubmit(onSubmit)}
-            disabled={submitting}
-            className={`px-6 py-1.5 rounded-none font-bold text-sm uppercase tracking-tight transition-all shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
-              submitting
-                ? "bg-gray-100 text-black/20 cursor-not-allowed"
-                : "bg-green-50 hover:bg-green-100 text-black border-2 border-green-700/80 active:scale-95"
-            }`}
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="w-3 h-3 animate-spin" />
-                Saving...
-              </>
-            ) : (
-              <>
-                <Check className="w-4 h-4" />
-                {hasAccountEdits && hasExplicitProfileEdits
-                  ? "Save All Changes"
-                  : activeTab === "hrProfile"
-                  ? "Save HR Profile"
-                  : "Save Account Details"}
-              </>
-            )}
-          </button>
+          {isMainFormTab && (
+            <button
+              type="button"
+              onClick={handleSubmit(onSubmit)}
+              disabled={submitting}
+              className={`px-6 py-1.5 rounded-none font-bold text-sm uppercase tracking-tight transition-all shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
+                submitting
+                  ? "bg-gray-100 text-black/20 cursor-not-allowed"
+                  : "bg-green-50 hover:bg-green-100 text-black border-2 border-green-700/80 active:scale-95"
+              }`}
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                <>
+                  <Check className="w-4 h-4" />
+                  {hasAccountEdits && hasExplicitProfileEdits
+                    ? "Save All Changes"
+                    : activeTab === "hrProfile"
+                    ? "Save HR Profile"
+                    : "Save Account Details"}
+                </>
+              )}
+            </button>
+          )}
         </footer>
 
         {/* Archive Confirmation Modal */}

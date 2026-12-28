@@ -48,6 +48,14 @@ const StepStatutoryDocuments = ({
 
   const handleSaveStatutory = async (e) => {
     e.preventDefault();
+    if (!/^\d{12}$/.test(statForm.aadhaarNo.trim())) {
+      toast.error("Enter a valid 12-digit Aadhaar number");
+      return;
+    }
+    if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(statForm.panNo.trim().toUpperCase())) {
+      toast.error("Enter a valid PAN number");
+      return;
+    }
     const payload = cleanObject({
       aadhaarNo: statForm.aadhaarNo.trim(),
       panNo: statForm.panNo.trim().toUpperCase(),
@@ -92,6 +100,14 @@ const StepStatutoryDocuments = ({
 
   const handleUploadDocument = async (e) => {
     e.preventDefault();
+    if (docType === "AADHAAR" && !/^\d{12}$/.test(statForm.aadhaarNo.trim())) {
+      toast.error("Enter a valid Aadhaar number before uploading the Aadhaar Card");
+      return;
+    }
+    if (docType === "PAN" && !/^[A-Z]{5}\d{4}[A-Z]$/.test(statForm.panNo.trim().toUpperCase())) {
+      toast.error("Enter a valid PAN number before uploading the PAN Card");
+      return;
+    }
     if (!docFile) {
       toast.error("Please choose a PDF or JPEG file first");
       return;
@@ -113,6 +129,16 @@ const StepStatutoryDocuments = ({
     } finally {
       setUploadingDoc(false);
     }
+  };
+
+  const handleContinue = () => {
+    const hasAadhaar = documents.some((doc) => String(doc.docType || "").toUpperCase() === "AADHAAR");
+    const hasPan = documents.some((doc) => String(doc.docType || "").toUpperCase() === "PAN");
+    if (!statutorySaved || !hasAadhaar || !hasPan) {
+      toast.error("Save Aadhaar and PAN numbers, then upload both Aadhaar and PAN documents before continuing");
+      return;
+    }
+    onNext?.();
   };
 
   const handleDeleteDocument = async (documentId) => {
@@ -143,24 +169,35 @@ const StepStatutoryDocuments = ({
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className={labelClass}>Aadhaar No</label>
+            <label className={labelClass}>Aadhaar No *</label>
             <input
               type="text"
               value={statForm.aadhaarNo}
-              onChange={(e) => setStatForm({ ...statForm, aadhaarNo: e.target.value })}
+              onChange={(e) => {
+                setStatForm({ ...statForm, aadhaarNo: e.target.value.replace(/\D/g, "") });
+                setStatutorySaved(false);
+              }}
               placeholder="12-digit Aadhaar"
+              required
+              maxLength={12}
+              inputMode="numeric"
               className={inputClass}
             />
           </div>
           <div>
-            <label className={labelClass}>PAN No</label>
+            <label className={labelClass}>PAN No *</label>
             <input
               type="text"
               value={statForm.panNo}
               onChange={(e) =>
-                setStatForm({ ...statForm, panNo: e.target.value.toUpperCase() })
+                {
+                  setStatForm({ ...statForm, panNo: e.target.value.toUpperCase() });
+                  setStatutorySaved(false);
+                }
               }
               placeholder="ABCDE1234F"
+              required
+              maxLength={10}
               className={`${inputClass} uppercase`}
             />
           </div>
@@ -302,7 +339,7 @@ const StepStatutoryDocuments = ({
         </button>
         <button
           type="button"
-          onClick={onNext}
+          onClick={handleContinue}
           className="px-6 py-1.5 bg-green-50 text-black border-2 border-green-700/80 hover:bg-green-100 text-sm font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
         >
           Continue to Bank Details <ChevronRight className="w-4 h-4" />

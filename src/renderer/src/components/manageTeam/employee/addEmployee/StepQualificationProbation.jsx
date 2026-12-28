@@ -4,7 +4,6 @@ import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import Service from "../../../../api/Service";
 import {
   cleanObject,
-  PROBATION_ACTION_OPTIONS,
   QUALIFICATION_LEVEL_OPTIONS,
   SCORE_TYPE_OPTIONS,
   unwrapData,
@@ -18,14 +17,11 @@ const StepQualificationProbation = ({
   profileSaved,
   qualifications,
   setQualifications,
-  probationHistory,
-  setProbationHistory,
   onUnlockRedirect,
   onBack,
   onNext,
 }) => {
   const [savingQual, setSavingQual] = useState(false);
-  const [savingProbation, setSavingProbation] = useState(false);
   const [qualForm, setQualForm] = useState({
     qualificationLevel: "GRADUATION",
     courseName: "",
@@ -37,19 +33,12 @@ const StepQualificationProbation = ({
     score: "",
     isHighest: true,
   });
-  const [probForm, setProbForm] = useState({
-    action: "INITIAL",
-    durationMonths: 3,
-    previousEndDate: "",
-    newEndDate: "",
-    reason: "",
-  });
 
   if (!createdUserId || !profileSaved) {
     return (
       <LockedStepNotice
         title={!createdUserId ? "Create User First" : "Save HR Profile First"}
-        message="Qualifications and probation records require an initialized Employee Profile."
+        message="Qualifications require an initialized Employee Profile."
         buttonLabel={!createdUserId ? "Go to Step 1" : "Go to Step 2: HR Profile"}
         onAction={onUnlockRedirect}
       />
@@ -106,41 +95,6 @@ const StepQualificationProbation = ({
       toast.success("Qualification removed");
     } catch (err) {
       toast.error(err?.response?.data?.message || "Failed to remove qualification");
-    }
-  };
-
-  const handleRecordProbation = async (e) => {
-    e.preventDefault();
-    if (
-      (probForm.action === "EXTENDED" || probForm.action === "CONFIRMED") &&
-      !probForm.reason.trim()
-    ) {
-      toast.error("Reason is required for EXTENDED or CONFIRMED probation actions");
-      return;
-    }
-    const payload = cleanObject({
-      action: probForm.action,
-      durationMonths: probForm.durationMonths ? Number(probForm.durationMonths) : undefined,
-      previousEndDate: probForm.previousEndDate,
-      newEndDate: probForm.newEndDate,
-      reason: probForm.reason.trim(),
-    });
-    try {
-      setSavingProbation(true);
-      const res = await Service.RecordEmployeeProbationEvent(createdUserId, payload);
-      setProbationHistory((prev) => [unwrapData(res) || payload, ...prev]);
-      setProbForm({
-        action: "INITIAL",
-        durationMonths: 3,
-        previousEndDate: "",
-        newEndDate: "",
-        reason: "",
-      });
-      toast.success("Probation event recorded");
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to record probation event");
-    } finally {
-      setSavingProbation(false);
     }
   };
 
@@ -310,85 +264,6 @@ const StepQualificationProbation = ({
           ))}
         </div>
       )}
-
-      <form
-        onSubmit={handleRecordProbation}
-        className="bg-gray-50 border border-gray-200 p-5 space-y-4"
-      >
-        <h4 className="text-sm font-bold text-black uppercase tracking-wider">
-          Record Initial Probation Event (Optional)
-        </h4>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div>
-            <label className={labelClass}>Action</label>
-            <select
-              value={probForm.action}
-              onChange={(e) => setProbForm({ ...probForm, action: e.target.value })}
-              className={inputClass}
-            >
-              {PROBATION_ACTION_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className={labelClass}>Duration (Months)</label>
-            <input
-              type="number"
-              min="0"
-              value={probForm.durationMonths}
-              onChange={(e) => setProbForm({ ...probForm, durationMonths: e.target.value })}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className={labelClass}>Previous End Date</label>
-            <input
-              type="date"
-              value={probForm.previousEndDate}
-              onChange={(e) => setProbForm({ ...probForm, previousEndDate: e.target.value })}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className={labelClass}>New End Date</label>
-            <input
-              type="date"
-              value={probForm.newEndDate}
-              onChange={(e) => setProbForm({ ...probForm, newEndDate: e.target.value })}
-              className={inputClass}
-            />
-          </div>
-        </div>
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="flex-1 min-w-[220px]">
-            <label className={labelClass}>
-              Reason {probForm.action !== "INITIAL" ? "*" : "(Optional)"}
-            </label>
-            <input
-              type="text"
-              value={probForm.reason}
-              onChange={(e) => setProbForm({ ...probForm, reason: e.target.value })}
-              placeholder="Initial probation period"
-              className={inputClass}
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={savingProbation}
-            className="px-5 py-2 bg-white border-2 border-black hover:bg-gray-100 text-xs font-bold uppercase cursor-pointer"
-          >
-            {savingProbation ? "Recording..." : "Record Probation"}
-          </button>
-        </div>
-        {probationHistory.length > 0 && (
-          <p className="text-xs font-bold text-green-700">
-            {probationHistory.length} probation event(s) recorded
-          </p>
-        )}
-      </form>
 
       <div className="pt-4 border-t border-gray-100 flex justify-between">
         <button

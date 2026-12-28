@@ -25,7 +25,6 @@ const AddEmployee = ({ onClose, onSuccess, onEmployeeCreated }) => {
 
   // Per-API saved lists
   const [qualifications, setQualifications] = useState([]);
-  const [probationHistory, setProbationHistory] = useState([]);
   const [familyMembers, setFamilyMembers] = useState([]);
   const [statutorySaved, setStatutorySaved] = useState(false);
   const [documents, setDocuments] = useState([]);
@@ -104,7 +103,7 @@ const AddEmployee = ({ onClose, onSuccess, onEmployeeCreated }) => {
   const sectionDone = {
     account: Boolean(createdUserId),
     profile: profileSaved,
-    qualifications: qualifications.length > 0 || probationHistory.length > 0,
+    qualifications: qualifications.length > 0,
     family: familyMembers.length > 0,
     statutoryDocs: statutorySaved || documents.length > 0,
     bank: bankAccounts.length > 0,
@@ -260,8 +259,6 @@ const AddEmployee = ({ onClose, onSuccess, onEmployeeCreated }) => {
               profileSaved={profileSaved}
               qualifications={qualifications}
               setQualifications={setQualifications}
-              probationHistory={probationHistory}
-              setProbationHistory={setProbationHistory}
               onUnlockRedirect={redirectToRequiredUnlockStep}
               onBack={() => setActiveSection("profile")}
               onNext={() => setActiveSection("family")}

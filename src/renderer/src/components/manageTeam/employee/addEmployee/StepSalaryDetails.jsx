@@ -91,6 +91,11 @@ const StepSalaryDetails = ({
               placeholder="75000"
               className={inputClass}
             />
+            <p className="mt-1 text-xs font-semibold text-gray-600">
+              Annual CTC: {salaryForm.fixedCtcMonthly
+                ? `${salaryForm.currency || "INR"} ${(Number(salaryForm.fixedCtcMonthly) * 12).toLocaleString("en-IN")}`
+                : "—"}
+            </p>
           </div>
           <div>
             <label className={labelClass}>Fixed Gross (Monthly) *</label>
@@ -171,6 +176,9 @@ const StepSalaryDetails = ({
           <p className="font-bold text-black mt-1">
             CTC: {salaries[0].currency || "INR"} {salaries[0].fixedCtcMonthly} | Gross:{" "}
             {salaries[0].fixedGrossMonthly} | Net Take Home: {salaries[0].netTakeHomeMonthly}
+          </p>
+          <p className="text-xs text-gray-600 mt-1">
+            Annual CTC: {salaries[0].currency || "INR"} {(Number(salaries[0].fixedCtcMonthly || 0) * 12).toLocaleString("en-IN")}
           </p>
         </div>
       )}
