@@ -46,11 +46,12 @@ export const DOC_TYPE_OPTIONS = [
 
 export const QUALIFICATION_LEVEL_OPTIONS = [
   { label: "SSLC (10th)", value: "SSLC_10TH" },
-  { label: "PUC / HSC (12th)", value: "PUC_12TH" },
+  { label: "PUC (11th / 12th)", value: "PUC_11TH_12TH" },
   { label: "Diploma", value: "DIPLOMA" },
-  { label: "Graduation", value: "GRADUATION" },
-  { label: "Post Graduation", value: "POST_GRADUATION" },
+  { label: "Undergraduate", value: "UNDERGRADUATE" },
+  { label: "Postgraduate", value: "POSTGRADUATE" },
   { label: "Doctorate", value: "DOCTORATE" },
+  { label: "Certification", value: "CERTIFICATION" },
   { label: "Other", value: "OTHER" },
 ];
 
@@ -510,7 +511,7 @@ export const EmployeeQualificationsProbationSection = ({
   const [showQualForm, setShowQualForm] = useState(false);
   const [editingQualId, setEditingQualId] = useState(null);
   const [qualForm, setQualForm] = useState({
-    qualificationLevel: "GRADUATION",
+    qualificationLevel: "UNDERGRADUATE",
     courseName: "",
     specialization: "",
     institutionName: "",
@@ -556,7 +557,7 @@ export const EmployeeQualificationsProbationSection = ({
   const resetQualForm = () => {
     setEditingQualId(null);
     setQualForm({
-      qualificationLevel: "GRADUATION",
+      qualificationLevel: "UNDERGRADUATE",
       courseName: "",
       specialization: "",
       institutionName: "",
@@ -572,7 +573,7 @@ export const EmployeeQualificationsProbationSection = ({
   const handleEditQual = (q) => {
     setEditingQualId(q.id);
     setQualForm({
-      qualificationLevel: q.qualificationLevel || "GRADUATION",
+      qualificationLevel: q.qualificationLevel || "UNDERGRADUATE",
       courseName: q.courseName || "",
       specialization: q.specialization || "",
       institutionName: q.institutionName || "",
@@ -705,7 +706,7 @@ export const EmployeeQualificationsProbationSection = ({
               >
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <label className={labelClass}>Level</label>
+                    <label className={labelClass}>Qualification Level</label>
                     <select
                       value={qualForm.qualificationLevel}
                       onChange={(e) =>

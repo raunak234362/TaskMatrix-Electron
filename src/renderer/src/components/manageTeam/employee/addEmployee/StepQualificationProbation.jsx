@@ -23,7 +23,7 @@ const StepQualificationProbation = ({
 }) => {
   const [savingQual, setSavingQual] = useState(false);
   const [qualForm, setQualForm] = useState({
-    qualificationLevel: "GRADUATION",
+    qualificationLevel: "UNDERGRADUATE",
     courseName: "",
     specialization: "",
     institutionName: "",
@@ -70,7 +70,7 @@ const StepQualificationProbation = ({
         parsed.length > 0 ? parsed : [...qualifications, unwrapData(res) || payload]
       );
       setQualForm({
-        qualificationLevel: "GRADUATION",
+        qualificationLevel: "UNDERGRADUATE",
         courseName: "",
         specialization: "",
         institutionName: "",
