@@ -17,6 +17,9 @@ const AllInvoices = () => {
   const [loading, setLoading] = useState(true);
   const [activeType, setActiveType] = useState("ALL");
   const [selectedInvoiceId, setSelectedInvoiceId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
 
   useEffect(() => {
     const fetchInvoices = async () => {
@@ -43,9 +46,36 @@ const AllInvoices = () => {
 
   // Filtered data based on active tab
   const filteredInvoices = useMemo(() => {
-    if (activeType === "ALL") return invoices;
-    return invoices.filter((inv) => inv.type === activeType);
-  }, [invoices, activeType]);
+    const query = searchQuery.trim().toLowerCase();
+    return invoices.filter((inv) => {
+      if (activeType !== "ALL" && inv.type !== activeType) return false;
+      if (query) {
+        const searchableValues = [
+          inv.invoiceNumber,
+          inv.fabricator?.fabName,
+          inv.fabricatorName,
+          inv.customerName,
+          inv.jobName
+        ];
+        if (!searchableValues.some((value) => String(value || "").toLowerCase().includes(query))) return false;
+      }
+
+      if (dateFrom || dateTo) {
+        const invoiceDate = new Date(inv.invoiceDate);
+        if (Number.isNaN(invoiceDate.getTime())) return false;
+        const invoiceDay = new Date(invoiceDate.getFullYear(), invoiceDate.getMonth(), invoiceDate.getDate());
+        if (dateFrom) {
+          const from = new Date(`${dateFrom}T00:00:00`);
+          if (invoiceDay < from) return false;
+        }
+        if (dateTo) {
+          const to = new Date(`${dateTo}T00:00:00`);
+          if (invoiceDay > to) return false;
+        }
+      }
+      return true;
+    });
+  }, [invoices, activeType, searchQuery, dateFrom, dateTo]);
 
   const columns = [
     {
@@ -170,6 +200,48 @@ const AllInvoices = () => {
             </button>
           );
         })}
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+        <label className="min-w-[240px] flex-1">
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-600">Search invoice #, fabricator, customer, or job name</span>
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Type an invoice number, fabricator, customer, or job name..."
+            className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+          />
+        </label>
+        <label>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-600">From</span>
+          <input
+            type="date"
+            value={dateFrom}
+            max={dateTo || undefined}
+            onChange={(event) => setDateFrom(event.target.value)}
+            className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+          />
+        </label>
+        <label>
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-600">To</span>
+          <input
+            type="date"
+            value={dateTo}
+            min={dateFrom || undefined}
+            onChange={(event) => setDateTo(event.target.value)}
+            className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+          />
+        </label>
+        {(searchQuery || dateFrom || dateTo) && (
+          <button
+            type="button"
+            onClick={() => { setSearchQuery(""); setDateFrom(""); setDateTo(""); }}
+            className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100"
+          >
+            Clear filters
+          </button>
+        )}
       </div>
 
       <DataTable

@@ -138,6 +138,24 @@ const buildHoursSummary = (taskList) => {
   };
 };
 
+const buildReworkSummary = (taskList) => taskList.flatMap((task) => {
+  const sessions = Array.isArray(task.workingHourTask) ? task.workingHourTask : [];
+  const reworkSessions = sessions.filter((session) => String(session.type || "").toUpperCase() === "REWORK");
+  const isReworkTask = String(task.status || "").toUpperCase() === "REWORK" || reworkSessions.length > 0;
+  if (!isReworkTask) return [];
+
+  const reworkSec = reworkSessions.length > 0
+    ? calcWorkedSec(reworkSessions)
+    : calcWorkedSec(sessions);
+  return [{
+    taskNumber: task.taskNumber || task.task_number || task.number || task.id || task._id || "—",
+    taskName: cleanReportText(task.name || task.description || "—"),
+    projectName: getTaskProjectName(task),
+    assignedSec: allocToSec(task.allocatedHours || task.allocationLog?.allocatedHours),
+    reworkSec
+  }];
+});
+
 const createMonthlyTaskHoursReport = (taskList, milestonesByProject) =>
   buildMonthlyTaskHoursReport(taskList, {
     milestonesByProject,
@@ -641,6 +659,7 @@ const GetEmployeeByID = ({ id, onClose }) => {
     const efficiency = totalAssignedSec > 0
       ? Math.round((totalWorkedSec / totalAssignedSec) * 100)
       : 0;
+    const reworkTasks = buildReworkSummary(allTasks);
 
     return {
       totalAssignedSec,
@@ -648,6 +667,9 @@ const GetEmployeeByID = ({ id, onClose }) => {
       completed,
       inProgress,
       overrunCount,
+      reworkTasks,
+      reworkTaskCount: reworkTasks.length,
+      reworkWorkedSec: reworkTasks.reduce((total, task) => total + task.reworkSec, 0),
       efficiency,
       projectCount: projectSet.size,
       projectNames: Array.from(projNames)
@@ -715,6 +737,7 @@ const GetEmployeeByID = ({ id, onClose }) => {
 
       const exportStats = computeStatsForExport(dataToExport);
       const hoursSummary = buildHoursSummary(dataToExport);
+      const reworkSummary = buildReworkSummary(dataToExport);
       const monthlyTaskHoursReport = createMonthlyTaskHoursReport(dataToExport, milestonesByProject);
       const includeMonthlyHours = shouldShowMonthlyHours(
         scope,
@@ -784,15 +807,21 @@ const GetEmployeeByID = ({ id, onClose }) => {
       doc.text("1. EMPLOYEE PERFORMANCE SCORE (EPS)", 14, y);
       y += 4;
 
-      const epsColumns = ["Score Pillar", "Score / 100", "Weight / Type"];
+      const epsPillars = [
+        ["Task Completion Rate", eps.completionScore, 25, (score) => score, "Completed tasks"],
+        ["Overrun Behavior", eps.overrunScore, 20, (score) => 100 - score, "Tasks over allocation"],
+        ["Underutilization Behavior", eps.underutilizedScore, 10, (score) => 100 - score, "Tasks under 60% allocation"],
+        ["Rework Frequency", eps.reworkScore, 20, (score) => 100 - score, "Tasks needing rework"],
+        ["Time Discipline", eps.disciplineScore, 15, (score) => 100 - score, "Discipline penalties"],
+        ["Session Quality", eps.sessionQualityScore, 10, (score) => 100 - score, "Average idle time"],
+      ];
+      const epsColumns = ["Score Pillar", "Observed Metric", "Score / 100", "Weight", "EPS Contribution"];
       const epsRows = [
-        ["OVERALL EPS SCORE", eps.score.toFixed(2), "Composite Score (100%)"],
-        ["Completion Score", eps.completionScore.toFixed(2), "25% Weight"],
-        ["Discipline Score", eps.disciplineScore.toFixed(2), "15% Weight"],
-        ["Session Quality Score", eps.sessionQualityScore.toFixed(2), "10% Weight"],
-        ["Underutilized Score", eps.underutilizedScore.toFixed(2), "10% Weight"],
-        ["Rework Score", eps.reworkScore.toFixed(2), "20% Weight"],
-        ["Overrun Score", eps.overrunScore.toFixed(2), "20% Weight"],
+        ["OVERALL EPS SCORE", "—", eps.score.toFixed(2), "100%", `${eps.score.toFixed(2)} points`],
+        ...epsPillars.map(([label, scoreValue, weight, metric, metricLabel]) => {
+          const score = Number(scoreValue || 0);
+          return [label, `${Math.max(0, Math.min(100, metric(score))).toFixed(2)}% ${metricLabel}`, score.toFixed(2), `${weight}%`, `${(score * weight / 100).toFixed(2)} points`];
+        })
       ];
 
       autoTable(doc, {
@@ -844,6 +873,27 @@ const GetEmployeeByID = ({ id, onClose }) => {
 
       y = (doc.lastAutoTable?.finalY || y + 20) + 8;
 
+      const extraHoursSec = dataToExport.reduce((total, task) => {
+        const assignedSec = allocToSec(task.allocatedHours || task.allocationLog?.allocatedHours);
+        const workedSec = calcWorkedSec(task.workingHourTask);
+        return total + Math.max(0, workedSec - assignedSec);
+      }, 0);
+      const hoursEfficiency = exportStats.totalAssignedSec > 0
+        ? (exportStats.totalWorkedSec / exportStats.totalAssignedSec) * 100
+        : 0;
+      const projectCount = new Set(dataToExport.map(getTaskProjectId)).size;
+      autoTable(doc, {
+        head: [["Hours Efficiency (Worked ÷ Assigned)", "Extra Hours Taken", "Total Projects"]],
+        body: [[`${hoursEfficiency.toFixed(2)}%`, secToHms(extraHoursSec), `${projectCount}`]],
+        startY: y,
+        theme: "grid",
+        styles: { fontSize: 8, cellPadding: 3, halign: "center" },
+        headStyles: { fillColor: [31, 41, 55], textColor: [255, 255, 255], fontStyle: "bold" },
+        margin: { left: 14, right: 14 },
+      });
+
+      y = (doc.lastAutoTable?.finalY || y + 20) + 8;
+
       doc.setFontSize(10.5);
       doc.setFont("helvetica", "bold");
       doc.setTextColor(17, 24, 39);
@@ -865,6 +915,66 @@ const GetEmployeeByID = ({ id, onClose }) => {
       });
 
       y = (doc.lastAutoTable?.finalY || y + 20) + 8;
+
+      doc.setFontSize(10.5);
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(17, 24, 39);
+      doc.text("4. TASKS & WBS TYPE — FULL REPORT PERIOD", 14, y);
+      y += 4;
+      autoTable(doc, {
+        head: [["Project", "Task", "WBS Type", "Assigned", "Worked", "Extra"]],
+        body: dataToExport.map((task) => {
+          const assignedSec = allocToSec(task.allocatedHours || task.allocationLog?.allocatedHours);
+          const workedSec = calcWorkedSec(task.workingHourTask);
+          return [
+            getTaskProjectName(task),
+            cleanReportText(task.name || task.description || "—"),
+            String(task.wbsType || "Other activities"),
+            secToHms(assignedSec),
+            secToHms(workedSec),
+            secToHms(Math.max(0, workedSec - assignedSec))
+          ];
+        }),
+        startY: y,
+        theme: "striped",
+        styles: { fontSize: 6.5, cellPadding: 1.5, overflow: "linebreak" },
+        headStyles: { fillColor: [22, 163, 74], textColor: [255, 255, 255], fontStyle: "bold" },
+        columnStyles: { 0: { cellWidth: 34 }, 1: { cellWidth: 62 }, 2: { cellWidth: 34 }, 3: { cellWidth: 17 }, 4: { cellWidth: 17 }, 5: { cellWidth: 17 } },
+        margin: { left: 14, right: 14 }
+      });
+
+      y = (doc.lastAutoTable?.finalY || y + 20) + 8;
+
+      if (reworkSummary.length > 0) {
+        doc.setFontSize(10.5);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(17, 24, 39);
+        doc.text("5. REWORK TASKS & HOURS", 14, y);
+        y += 4;
+        const totalReworkSec = reworkSummary.reduce((total, task) => total + task.reworkSec, 0);
+        autoTable(doc, {
+          head: [["Rework Task Count", "Total Rework Hours"]],
+          body: [[String(reworkSummary.length), secToHms(totalReworkSec)]],
+          startY: y,
+          theme: "grid",
+          styles: { fontSize: 8, cellPadding: 3, halign: "center" },
+          headStyles: { fillColor: [31, 41, 55], textColor: [255, 255, 255], fontStyle: "bold" },
+          margin: { left: 14, right: 14 }
+        });
+        y = (doc.lastAutoTable?.finalY || y + 20) + 3;
+        autoTable(doc, {
+          head: [["Task Number", "Task", "Project", "Assigned", "Rework Hours"]],
+          body: reworkSummary.map((task) => [task.taskNumber, task.taskName, task.projectName, secToHms(task.assignedSec), secToHms(task.reworkSec)]),
+          startY: y,
+          theme: "striped",
+          styles: { fontSize: 7, cellPadding: 2, overflow: "linebreak" },
+          headStyles: { fillColor: [22, 163, 74], textColor: [255, 255, 255], fontStyle: "bold" },
+          columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 57 }, 2: { cellWidth: 45 }, 3: { cellWidth: 22 }, 4: { cellWidth: 22 } },
+          margin: { left: 14, right: 14 }
+        });
+        y = (doc.lastAutoTable?.finalY || y + 20) + 8;
+      }
+
       if (y > 270) {
         doc.addPage();
         y = 20;
@@ -1152,8 +1262,7 @@ const GetEmployeeByID = ({ id, onClose }) => {
     { key: "family", label: "Family Members", icon: Users, visible: showHrSubTabs },
     { key: "statutory", label: "Statutory & Docs", icon: CreditCard, visible: showHrSubTabs },
     { key: "bankSalary", label: "Bank & Salary", icon: Landmark, visible: showHrSubTabs },
-    { key: "eps", label: "EPS & Efficiency", icon: TrendingUp, visible: showEpsTab },
-    { key: "tasks", label: "Task Performance", icon: ListTodo, visible: showPerformanceTab },
+    { key: "performance", label: "EPS & Task Performance", icon: TrendingUp, visible: showEpsTab || showPerformanceTab },
   ].filter((t) => t.visible);
 
   // ── Render ───────────────────────────────────────────────────────────────────
@@ -1324,7 +1433,7 @@ const GetEmployeeByID = ({ id, onClose }) => {
               )}
 
               {/* ── EPS ── */}
-              {activeTab === "eps" && showEpsTab && (
+              {activeTab === "performance" && showEpsTab && (
                 <div>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
                 <h3 className="text-lg font-bold text-black uppercase">Employee Performance Score</h3>
@@ -1432,6 +1541,10 @@ const GetEmployeeByID = ({ id, onClose }) => {
                   <Loader2 className="w-6 h-6 animate-spin text-black" />
                 </div>
               ) : epsData ? (
+                <>
+                <p className="mb-3 border border-green-700/30 bg-green-50 px-4 py-3 text-xs font-medium text-black">
+                  EPS is the weighted sum of these six scores. Each contribution equals <strong>pillar score × weight</strong>; the weights add up to 100%.
+                </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
                   {/* Overall Score */}
                   <div className="flex items-center justify-between p-4 bg-white border border-black border-l-8 border-l-green-600 rounded-lg shadow-sm hover:shadow-md hover:bg-gray-50 transition-all">
@@ -1444,24 +1557,30 @@ const GetEmployeeByID = ({ id, onClose }) => {
                     </span>
                   </div>
                   {[
-                    ["Completion Score", epsData.components?.completionScore, CheckCircle2],
-                    ["Discipline Score", epsData.components?.disciplineScore, TrendingUp],
-                    ["Session Quality", epsData.components?.sessionQualityScore, Clock],
-                    ["Underutilized", epsData.components?.underutilizedScore, AlertTriangle],
-                    ["Rework Score", epsData.components?.reworkScore, RefreshCw],
-                    ["Overrun Score", epsData.components?.overrunScore, AlertTriangle],
-                  ].map(([label, val, Icon]) => (
-                    <div key={label} className="flex items-center justify-between p-4 bg-white border border-black border-l-8 border-l-green-600 rounded-lg shadow-sm hover:shadow-md hover:bg-gray-50 transition-all">
-                      <div className="flex items-center gap-3">
-                       
-                        <span className="font-semibold text-black uppercase tracking-widest text-md">{label}</span>
+                    { label: "Task Completion Rate", score: epsData.components?.completionScore, weight: 25, metricLabel: "Completed", metric: (score) => score },
+                    { label: "Overrun Behavior", score: epsData.components?.overrunScore, weight: 20, metricLabel: "Tasks over allocation", metric: (score) => 100 - score },
+                    { label: "Underutilization Behavior", score: epsData.components?.underutilizedScore, weight: 10, metricLabel: "Tasks under 60% allocation", metric: (score) => 100 - score },
+                    { label: "Rework Frequency", score: epsData.components?.reworkScore, weight: 20, metricLabel: "Tasks needing rework", metric: (score) => 100 - score },
+                    { label: "Time Discipline", score: epsData.components?.disciplineScore, weight: 15, metricLabel: "Discipline penalties", metric: (score) => 100 - score },
+                    { label: "Session Quality", score: epsData.components?.sessionQualityScore, weight: 10, metricLabel: "Average idle time", metric: (score) => 100 - score },
+                  ].map(({ label, score: rawScore, weight, metricLabel, metric: getMetric }) => {
+                    const score = Number(rawScore ?? 0);
+                    const observedMetric = Math.max(0, Math.min(100, getMetric(score)));
+                    const contribution = score * weight / 100;
+                    return (
+                      <div key={label} className="p-4 bg-white border border-black border-l-8 border-l-green-600 rounded-lg shadow-sm">
+                        <p className="font-semibold text-black uppercase tracking-wide text-xs">{label}</p>
+                        <div className="mt-3 flex items-end justify-between gap-2">
+                          <div><span className="text-xl font-bold">{observedMetric.toFixed(2)}%</span><span className="ml-1 text-xs text-gray-500">{metricLabel}</span></div>
+                          <span className="text-xs font-bold text-green-800">{weight}% weight</span>
+                        </div>
+                        <p className="mt-2 text-xs text-gray-600">Pillar score: <strong className="text-black">{score.toFixed(2)} / 100</strong></p>
+                        <p className="mt-1 border-t border-gray-200 pt-2 text-xs text-gray-600">EPS contribution: <strong className="text-black">{contribution.toFixed(2)} points</strong></p>
                       </div>
-                      <span className="text-xl font-semibold text-black tracking-tighter">
-                        {val !== undefined ? Number(val).toFixed(2) : "0"}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
+                </>
               ) : (
                 <div className="bg-white/50 rounded-none border border-dashed border-black p-10 text-center">
                   <p className="text-black font-bold text-sm tracking-tight">No EPS data for selected period</p>
@@ -1471,7 +1590,7 @@ const GetEmployeeByID = ({ id, onClose }) => {
           )}
 
           {/* ── Task Performance Report ── */}
-          {activeTab === "tasks" && showPerformanceTab && (
+          {activeTab === "performance" && showPerformanceTab && (
               <div>
 
                 {/* Section Header */}
@@ -1587,13 +1706,14 @@ const GetEmployeeByID = ({ id, onClose }) => {
                 ) : (
                   <>
                     {/* ── Stat Cards — dashboard style ── */}
-                    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-6">
+                    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-6">
                       {[
                         { label: "Total Tasks", value: allTasks.length, icon: ListTodo, accent: "border-l-indigo-500" },
                         { label: "Assigned", value: `${Math.floor(stats.totalAssignedSec / 3600)}H`, sub: secToHms(stats.totalAssignedSec), icon: Clock, accent: "border-l-blue-500" },
                         { label: "Worked", value: `${Math.floor(stats.totalWorkedSec / 3600)}H`, sub: secToHms(stats.totalWorkedSec), icon: TrendingUp, accent: "border-l-violet-500" },
                         { label: "Completed", value: stats.completed, sub: `${allTasks.length > 0 ? Math.round((stats.completed / allTasks.length) * 100) : 0}% of total`, icon: CheckCircle2, accent: "border-l-green-600" },
                         { label: "Overrun", value: stats.overrunCount, sub: stats.overrunCount > 0 ? "needs attention" : "all good", icon: AlertTriangle, accent: stats.overrunCount > 0 ? "border-l-red-500" : "border-l-green-600" },
+                        { label: "Rework", value: stats.reworkTaskCount, sub: secToHms(stats.reworkWorkedSec), icon: RefreshCw, accent: stats.reworkTaskCount > 0 ? "border-l-amber-500" : "border-l-green-600" },
                       ].map(({ label, value, sub, icon: Icon, accent }) => (
                         <div key={label} className={`flex items-center justify-between p-4 bg-white border border-black border-l-8 ${accent} rounded-lg shadow-sm hover:shadow-md hover:bg-gray-50 transition-all`}>
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -1606,6 +1726,33 @@ const GetEmployeeByID = ({ id, onClose }) => {
                         </div>
                       ))}
                     </div>
+
+                    {stats.reworkTaskCount > 0 && (
+                      <div className="mb-6 overflow-hidden border border-amber-300 bg-amber-50">
+                        <div className="flex items-center justify-between gap-3 border-b border-amber-200 px-4 py-3">
+                          <h4 className="text-xs font-bold uppercase tracking-wide text-black">Rework Tasks</h4>
+                          <span className="text-xs font-semibold text-black">{stats.reworkTaskCount} tasks · {secToHms(stats.reworkWorkedSec)} total rework</span>
+                        </div>
+                        <div className="overflow-x-auto">
+                          <div className="min-w-[760px]">
+                            <div className="grid grid-cols-[120px_minmax(0,1.2fr)_minmax(0,1fr)_auto_auto] gap-3 border-b border-amber-200 px-4 py-2 text-[10px] font-bold uppercase text-gray-600">
+                              <span>Task Number</span><span>Task</span><span>Project</span><span>Assigned</span><span>Rework</span>
+                            </div>
+                            <div className="divide-y divide-amber-100">
+                              {stats.reworkTasks.map((task, index) => (
+                                <div key={`${task.taskNumber}-${index}`} className="grid grid-cols-[120px_minmax(0,1.2fr)_minmax(0,1fr)_auto_auto] gap-3 px-4 py-2 text-xs">
+                                  <span className="font-bold text-black">{task.taskNumber}</span>
+                                  <span className="truncate text-gray-700">{task.taskName}</span>
+                                  <span className="truncate text-gray-700">{task.projectName}</span>
+                                  <span className="text-gray-700">{secToHms(task.assignedSec)}</span>
+                                  <span className="font-semibold text-black">{secToHms(task.reworkSec)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {/* ── Filter Bar (project pills + search in same area) ── */}
                     <div className="bg-gray-50/70 rounded-lg p-4 mb-4 border border-black/5">
