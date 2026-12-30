@@ -452,6 +452,25 @@ const GetSubmittalByID = ({ id, onClose }) => {
                   </div>
                 </div>
 
+                {[
+                  ['approvalCompletion', 'Approval Completion'],
+                  ['changeOrderCompletion', 'Change Order Completion'],
+                  ['fabricationCompletion', 'Fabrication Completion']
+                ].some(([key]) => submittal?.[key] === true || String(submittal?.[key]).toLowerCase() === 'true') && (
+                  <div className="flex flex-wrap gap-2 border-t border-gray-200 pt-4">
+                    {[
+                      ['approvalCompletion', 'Approval Complete'],
+                      ['changeOrderCompletion', 'Change Order Complete'],
+                      ['fabricationCompletion', 'Fabrication Complete']
+                    ].filter(([key]) => submittal?.[key] === true || String(submittal?.[key]).toLowerCase() === 'true')
+                      .map(([key, label]) => (
+                        <span key={key} className="inline-flex items-center rounded-md border border-amber-300 bg-amber-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-amber-900">
+                          {label}
+                        </span>
+                      ))}
+                  </div>
+                )}
+
                 {/* Submittal Description */}
                 {(() => {
                   const rawDesc = normalizeRichText(submittal.currentVersion?.description || sortedVersions[0]?.description || "");

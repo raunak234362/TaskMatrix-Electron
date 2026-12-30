@@ -279,6 +279,11 @@ const AllSubmittals = ({ submittalData, projectId, onUpdate }) => {
 
   const finalSubmittals = sortSubmittalsByDate(filteredSubmittals)
 
+  const hasCompletedMilestone = (item) =>
+    ['approvalCompletion', 'changeOrderCompletion', 'fabricationCompletion'].some(
+      (key) => item?.[key] === true || String(item?.[key]).toLowerCase() === 'true'
+    )
+
   return (
     <div className="bg-white p-2 rounded-2xl shadow-md">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 mb-4 gap-4 pb-2 sm:pb-0">
@@ -391,6 +396,9 @@ const AllSubmittals = ({ submittalData, projectId, onUpdate }) => {
         <DataTable
           columns={columns}
           data={finalSubmittals}
+          getRowClassName={(item) =>
+            hasCompletedMilestone(item) ? '!bg-amber-100 hover:!bg-amber-200' : ''
+          }
           detailComponent={({ row, close }) => (
             <GetSubmittalByID
               id={row.id}

@@ -963,13 +963,13 @@ const GetEmployeeByID = ({ id, onClose }) => {
         });
         y = (doc.lastAutoTable?.finalY || y + 20) + 3;
         autoTable(doc, {
-          head: [["Task Number", "Task", "Project", "Assigned", "Rework Hours"]],
-          body: reworkSummary.map((task) => [task.taskNumber, task.taskName, task.projectName, secToHms(task.assignedSec), secToHms(task.reworkSec)]),
+          head: [["Task", "Project", "Assigned", "Rework Hours"]],
+          body: reworkSummary.map((task) => [task.taskName, task.projectName, secToHms(task.assignedSec), secToHms(task.reworkSec)]),
           startY: y,
           theme: "striped",
           styles: { fontSize: 7, cellPadding: 2, overflow: "linebreak" },
           headStyles: { fillColor: [22, 163, 74], textColor: [255, 255, 255], fontStyle: "bold" },
-          columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 57 }, 2: { cellWidth: 45 }, 3: { cellWidth: 22 }, 4: { cellWidth: 22 } },
+          columnStyles: { 0: { cellWidth: 70 }, 1: { cellWidth: 55 }, 2: { cellWidth: 22 }, 3: { cellWidth: 22 } },
           margin: { left: 14, right: 14 }
         });
         y = (doc.lastAutoTable?.finalY || y + 20) + 8;
@@ -1735,13 +1735,12 @@ const GetEmployeeByID = ({ id, onClose }) => {
                         </div>
                         <div className="overflow-x-auto">
                           <div className="min-w-[760px]">
-                            <div className="grid grid-cols-[120px_minmax(0,1.2fr)_minmax(0,1fr)_auto_auto] gap-3 border-b border-amber-200 px-4 py-2 text-[10px] font-bold uppercase text-gray-600">
-                              <span>Task Number</span><span>Task</span><span>Project</span><span>Assigned</span><span>Rework</span>
+                            <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_auto] gap-3 border-b border-amber-200 px-4 py-2 text-[10px] font-bold uppercase text-gray-600">
+                              <span>Task</span><span>Project</span><span>Assigned</span><span>Rework</span>
                             </div>
                             <div className="divide-y divide-amber-100">
                               {stats.reworkTasks.map((task, index) => (
-                                <div key={`${task.taskNumber}-${index}`} className="grid grid-cols-[120px_minmax(0,1.2fr)_minmax(0,1fr)_auto_auto] gap-3 px-4 py-2 text-xs">
-                                  <span className="font-bold text-black">{task.taskNumber}</span>
+                                <div key={`${task.taskNumber}-${index}`} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_auto] gap-3 px-4 py-2 text-xs">
                                   <span className="truncate text-gray-700">{task.taskName}</span>
                                   <span className="truncate text-gray-700">{task.projectName}</span>
                                   <span className="text-gray-700">{secToHms(task.assignedSec)}</span>

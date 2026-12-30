@@ -26,6 +26,11 @@ const UpdateSubmittalById = ({ submittal, onClose, onSuccess }) => {
   const [isAproovedByAdmin, setIsAproovedByAdmin] = useState(
     submittal?.isAproovedByAdmin ?? false
   )
+  const [completionFlags, setCompletionFlags] = useState({
+    approvalCompletion: submittal?.approvalCompletion === true || String(submittal?.approvalCompletion).toLowerCase() === 'true',
+    changeOrderCompletion: submittal?.changeOrderCompletion === true || String(submittal?.changeOrderCompletion).toLowerCase() === 'true',
+    fabricationCompletion: submittal?.fabricationCompletion === true || String(submittal?.fabricationCompletion).toLowerCase() === 'true'
+  })
 
   const userRole = sessionStorage.getItem('userRole')?.toUpperCase()
   const canUpdateMilestone = ['ADMIN', 'OPERATION_EXECUTIVE', 'DEPUTY_MANAGER'].includes(userRole)
@@ -417,7 +422,11 @@ const UpdateSubmittalById = ({ submittal, onClose, onSuccess }) => {
   }
 
   const handleSubmit = async () => {
-    if (!files || files.length === 0) {
+    const completionFlagsChanged = Object.entries(completionFlags).some(([key, value]) =>
+      value !== (submittal?.[key] === true || String(submittal?.[key]).toLowerCase() === 'true')
+    )
+
+    if ((!files || files.length === 0) && !completionFlagsChanged) {
       toast.error('File is required')
       return
     }
@@ -431,6 +440,7 @@ const UpdateSubmittalById = ({ submittal, onClose, onSuccess }) => {
       setSubmitting(true)
       setError(null)
 
+      if (files?.length > 0) {
       const formData = new FormData()
       formData.append('subject', subject)
       formData.append('description', description)
@@ -516,8 +526,12 @@ const UpdateSubmittalById = ({ submittal, onClose, onSuccess }) => {
       formData.append('projectName', projectName)
 
       await Service.updateSubmittalVersionById(submittalId, formData, fabricatorName, projectName)
+      }
+      if (completionFlagsChanged) {
+        await Service.updateSubmittalById(submittalId, completionFlags)
+      }
 
-      toast.success('Submittal updated successfully!')
+      toast.success(files?.length > 0 ? 'Submittal updated successfully!' : 'Completion milestones updated successfully!')
       onSuccess?.()
       onClose()
     } catch (err) {
@@ -601,6 +615,28 @@ const UpdateSubmittalById = ({ submittal, onClose, onSuccess }) => {
               />
             </div>
           </div>
+
+          {/* Notes */}
+          <section className="space-y-3">
+            <h3 className="text-sm font-bold uppercase tracking-wide text-gray-800">Completion Milestones</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                ['approvalCompletion', 'Approval Completion'],
+                ['changeOrderCompletion', 'Change Order Completion'],
+                ['fabricationCompletion', 'Fabrication Completion']
+              ].map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-800">
+                  <input
+                    type="checkbox"
+                    checked={completionFlags[key]}
+                    onChange={(event) => setCompletionFlags((current) => ({ ...current, [key]: event.target.checked }))}
+                    className="h-4 w-4 accent-green-600"
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </section>
 
           {/* Notes */}
           <div className="space-y-2">
