@@ -516,8 +516,8 @@ const AddSubmittal = ({ project, initialData, onSuccess, submittalData = [] }) =
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {[
-            ["approvalCompletion", "Approval Completion"],
-            ["fabricationCompletion", "Fabrication Completion"],
+            ["approvalCompletion", "100% Approval Completion"],
+            ["fabricationCompletion", "100% Fabrication Completion"],
             ["changeOrderCompletion", "Change Order Completion"],
           ].map(([name, label]) => (
             <label key={name} className="flex items-center gap-2 text-sm text-gray-700">
